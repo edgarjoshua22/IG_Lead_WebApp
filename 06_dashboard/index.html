@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1a1712" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Light only, in every browser (Edgar 2026-12-05). The meta says the site handles dark itself, so the browsers'
+         automatic darkening (Safari Adaptive Dark Mode, Edge / Samsung dark web pages) skips it; the CSS then keeps
+         it light. darkreader-lock stops the Dark Reader extension. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="darkreader-lock" />
+    <style>html { color-scheme: only light; background: #fff0c9; color: #1c1c1e; }</style>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="CRM Leads" />
+    <title>CRM Leads</title>
+    <link rel="preload" as="image" href="/logo-mark.svg" />
+    <style>
+      /* Opening splash (design 2026-12-03-dashboard-logo-loading): calm launch. Enter 420 ms, breathe 1.4 s, exit 300 ms.
+         Inline so it paints before the app's CSS and JavaScript arrive; src/web/splash.ts decides when it leaves. */
+      #splash { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: #a6a6a6; }
+      #splash img { width: 176px; max-width: 46vw; height: auto; opacity: 0; }
+      #splash.in img { animation: splash-in 420ms cubic-bezier(.2,.8,.2,1) both, splash-breathe 1400ms ease-in-out 420ms infinite; }
+      #splash.out { animation: splash-fade 300ms ease-in 60ms both; pointer-events: none; }
+      #splash.out img { opacity: 1; animation: splash-out 300ms ease-in both; }
+      @keyframes splash-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+      @keyframes splash-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.96); opacity: .82; } }
+      @keyframes splash-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
+      @keyframes splash-fade { to { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash.in img { animation: splash-fade-in 200ms ease-out both; }
+        #splash.out img { animation: none; }
+        @keyframes splash-fade-in { from { opacity: 0; } to { opacity: 1; } }
+      }
+    </style>
+    <script>window.__splash = { shownAt: performance.now(), inAt: null };</script>
+  </head>
+  <body>
+    <div id="splash" aria-hidden="true"><img src="/logo-mark.svg" alt="" width="176" height="96" onload="window.__splash.inAt = performance.now(); this.parentNode.classList.add('in')" onerror="window.__splash.inAt = performance.now()" /></div>
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
+</html>

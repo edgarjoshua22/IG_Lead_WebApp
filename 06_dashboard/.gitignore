@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+
+# demo: real posts and templates read from the live Sheet
+demo/live-posts.json

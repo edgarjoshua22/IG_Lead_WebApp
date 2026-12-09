@@ -1,0 +1,25 @@
+# CRM Lead Tracking Dashboard (Phase 6a). Free Workers plan, free workers.dev address.
+# Secrets (never in this file; `wrangler secret put <NAME>`): SA_KEY_JSON, SHEET_ID, GOOGLE_CLIENT_ID,
+# GOOGLE_CLIENT_SECRET, SESSION_SECRET; Meta webhooks (2026-12-09): META_VERIFY_TOKEN, META_APP_SECRET, HOOK_TOKEN.
+# Local dev reads them from the git-ignored .dev.vars.
+name = "crm-leads"
+main = "src/worker/index.ts"
+compatibility_date = "2026-11-29"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/auth/*", "/hook/*"]
+
+# Live Meta events (2026-12-09): one SQLite-backed Durable Object (the Workers Free plan allows SQLite-backed only).
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "LiveHub"
+
+[[migrations]]
+tag = "v1-live-hub"
+new_sqlite_classes = ["LiveHub"]

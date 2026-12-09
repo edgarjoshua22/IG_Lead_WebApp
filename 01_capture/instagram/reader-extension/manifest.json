@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "CRM IG Reader",
+  "version": "0.1.0",
+  "description": "Private, unpacked. Paced inbox reader for the IG Lead Engine: captures the inbox's own thread payloads and does one human-like action at a time, sharing the igt2 budget.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://www.instagram.com/*", "http://127.0.0.1:47321/*"],
+  "background": { "service_worker": "sw.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["main.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html"
+}

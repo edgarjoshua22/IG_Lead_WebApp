@@ -1,0 +1,212 @@
+[
+ {
+  "at": 1794452513522,
+  "username": "fx_alpha",
+  "title": "Fixture Alpha",
+  "ids": [
+   "100000000000000",
+   "200000000000000",
+   "200000000000000",
+   "340282366841710301244259736199852901500"
+  ],
+  "folder": "INBOX",
+  "msgs": [
+   {
+    "ts": 1794426546860,
+    "out": false,
+    "type": "REACTION_LOG_XMAT",
+    "text": ""
+   },
+   {
+    "ts": 1794426545120,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 3 in"
+   },
+   {
+    "ts": 1794335241131,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 2 out"
+   },
+   {
+    "ts": 1794335240131,
+    "out": true,
+    "type": "TEXT",
+    "text": "thanks for liking my Oreo protein balls (synthetic)"
+   }
+  ]
+ },
+ {
+  "at": 1794452513578,
+  "username": "fx_beta",
+  "title": "Fixture Beta",
+  "ids": [
+   "100001111111111",
+   "200000777777777",
+   "200000777777777",
+   "340282366841710301244259736199852901501"
+  ],
+  "folder": "INBOX",
+  "msgs": [
+   {
+    "ts": 1794431244060,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 20 in"
+   },
+   {
+    "ts": 1794431243350,
+    "out": false,
+    "type": "MESSAGE_INLINE_SHARE",
+    "text": ""
+   },
+   {
+    "ts": 1794253120781,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 18 in"
+   },
+   {
+    "ts": 1794253119913,
+    "out": false,
+    "type": "MESSAGE_INLINE_SHARE",
+    "text": ""
+   },
+   {
+    "ts": 1794143101186,
+    "out": true,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   },
+   {
+    "ts": 1793793823792,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 15 out"
+   },
+   {
+    "ts": 1793746191213,
+    "out": false,
+    "type": "MESSAGE_INLINE_SHARE",
+    "text": ""
+   },
+   {
+    "ts": 1793358926621,
+    "out": true,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   },
+   {
+    "ts": 1793200624871,
+    "out": true,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   },
+   {
+    "ts": 1792752067273,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 11 out"
+   },
+   {
+    "ts": 1792752035891,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 10 out"
+   },
+   {
+    "ts": 1792751518537,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 9 in"
+   },
+   {
+    "ts": 1792750487262,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 8 out"
+   },
+   {
+    "ts": 1792697498056,
+    "out": false,
+    "type": "MESSAGE_INLINE_SHARE",
+    "text": ""
+   },
+   {
+    "ts": 1792317775185,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 6 out"
+   },
+   {
+    "ts": 1792317463046,
+    "out": false,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   },
+   {
+    "ts": 1792164586090,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 4 out"
+   },
+   {
+    "ts": 1792164509696,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 3 in"
+   },
+   {
+    "ts": 1792164473115,
+    "out": true,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   },
+   {
+    "ts": 1792164450350,
+    "out": true,
+    "type": "MONTAGE_SHARE_XMA",
+    "text": ""
+   }
+  ]
+ },
+ {
+  "at": 1794452513547,
+  "username": "fx_gamma",
+  "title": "Fixture Gamma",
+  "ids": [
+   "100002222222222",
+   "200001555555554",
+   "200001555555554",
+   "340282366841710301244259736199852901502"
+  ],
+  "folder": "INBOX",
+  "msgs": [
+   {
+    "ts": 1794429066489,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 4 in"
+   },
+   {
+    "ts": 1794313077353,
+    "out": false,
+    "type": "TEXT",
+    "text": "synthetic message 3 in"
+   },
+   {
+    "ts": 1794247142497,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 2 out"
+   },
+   {
+    "ts": 1794247141356,
+    "out": true,
+    "type": "TEXT",
+    "text": "synthetic message 1 out"
+   }
+  ]
+ }
+]

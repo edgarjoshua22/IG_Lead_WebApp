@@ -1,0 +1,32 @@
+{
+ "display_name": "Fixture Alpha",
+ "thread_url": "https://www.instagram.com/direct/t/200000000000000/",
+ "new_messages": [
+  {
+   "sender": "Coach",
+   "text": "thanks for liking my Oreo protein balls (synthetic)",
+   "ts": "2026-11-10T18:27:20+00:00",
+   "post": "Oreo protein balls post"
+  },
+  {
+   "sender": "Coach",
+   "text": "synthetic message 2 out",
+   "ts": "2026-11-10T18:27:21+00:00",
+   "post": "Oreo protein balls post"
+  },
+  {
+   "sender": "lead",
+   "text": "synthetic message 3 in",
+   "ts": "2026-11-11T19:49:05+00:00",
+   "post": "Oreo protein balls post"
+  },
+  {
+   "sender": "lead",
+   "text": "[liked a message]",
+   "ts": "2026-11-11T19:49:06+00:00",
+   "post": "Oreo protein balls post"
+  }
+ ],
+ "last_message_at": "2026-11-11T19:49:06+00:00",
+ "last_message_preview": "[liked a message]"
+}

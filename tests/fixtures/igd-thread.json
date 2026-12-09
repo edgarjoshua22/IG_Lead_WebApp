@@ -1,0 +1,53 @@
+{
+  "data": {
+    "get_slide_thread_nullable": {
+      "as_ig_direct_thread": {
+        "thread_key": "340282366841710301",
+        "thread_title": "Testa Persona",
+        "id": "110000000000001",
+        "thread_fbid": "110000000000001",
+        "system_folder": "PRIMARY",
+        "unread_count": 1,
+        "is_thread_read": false,
+        "last_seen_timestamp_ms": "1764300000000",
+        "thread_subtype": "IG_DIRECT",
+        "viewer": { "interop_messaging_user_fbid": "17841400000000001" },
+        "users": [{ "username": "synthetic_lead_one", "full_name": "Testa Persona" }],
+        "read_receipts": [{ "participant_fbid": "17841400000000002", "watermark_timestamp_ms": "1764200000000" }],
+        "slide_messages": {
+          "edges": [
+            {
+              "node": {
+                "message_id": "mid.synthetic.3",
+                "timestamp_ms": "1764316800000",
+                "sender_fbid": "17841400000000002",
+                "content_type": "TEXT",
+                "is_unread": true,
+                "seen_by_viewer": false,
+                "content": { "text_body": "Synthetic inbound message three" }
+              }
+            },
+            {
+              "node": {
+                "message_id": "mid.synthetic.2",
+                "timestamp_ms": "1764313200000",
+                "sender_fbid": "17841400000000001",
+                "content_type": "TEXT",
+                "content": { "text_body": "Synthetic outbound message two" }
+              }
+            },
+            {
+              "node": {
+                "message_id": "mid.synthetic.1",
+                "timestamp_ms": "1764309600000",
+                "sender_fbid": "17841400000000002",
+                "content_type": "MEDIA",
+                "content": {}
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

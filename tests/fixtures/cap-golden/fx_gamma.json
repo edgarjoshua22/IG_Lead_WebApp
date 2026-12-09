@@ -1,0 +1,32 @@
+{
+ "display_name": "Fixture Gamma",
+ "thread_url": "https://www.instagram.com/direct/t/200001555555554/",
+ "new_messages": [
+  {
+   "sender": "Coach",
+   "text": "synthetic message 1 out",
+   "ts": "2026-11-09T17:59:01+00:00",
+   "post": ""
+  },
+  {
+   "sender": "Coach",
+   "text": "synthetic message 2 out",
+   "ts": "2026-11-09T17:59:02+00:00",
+   "post": ""
+  },
+  {
+   "sender": "lead",
+   "text": "synthetic message 3 in",
+   "ts": "2026-11-10T12:17:57+00:00",
+   "post": ""
+  },
+  {
+   "sender": "lead",
+   "text": "synthetic message 4 in",
+   "ts": "2026-11-11T20:31:06+00:00",
+   "post": ""
+  }
+ ],
+ "last_message_at": "2026-11-11T20:31:06+00:00",
+ "last_message_preview": "synthetic message 4 in"
+}

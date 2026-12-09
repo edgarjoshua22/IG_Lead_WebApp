@@ -1,0 +1,14 @@
+# clasp push REPLACES the entire remote project with the files it sends.
+# Anything excluded here is DELETED from the live script on the next push.
+# So this is an allow-list, not a deny-list: ignore everything, then
+# re-include exactly what the project holds.
+#
+# NOTE: clasp clones Apps Script server files as .js locally, not .gs.
+# An allow-list of *.gs alone would exclude every source file and a push
+# would empty the project. Both extensions are listed deliberately.
+**/**
+
+!*.js
+!*.gs
+!*.html
+!appsscript.json

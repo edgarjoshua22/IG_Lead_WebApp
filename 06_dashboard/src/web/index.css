@@ -1,0 +1,166 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+/* iOS-style theme in CRM's own colours (logo, Edgar 2026-12-02): cream #FFF0C9 background, yellow #FCDC61 accents with
+   dark text, gray #A6A6A6 behind the logo, white cards; light only. Every text colour here is at least 4.5:1 on white
+   and on the cream (muted 5.3:1, danger 4.8:1 on cream). */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-brand: #fcdc61;
+  --color-brand-strong: #f2cc3c;
+  --color-brand-soft: #fff6d9;
+  --color-brand-gray: #a6a6a6;
+  --color-ink: #1a1712;
+  --color-muted: #5f5747;
+  --color-line: #efe6cf;
+  --color-page: #fff0c9;
+  --color-fill: #f1ece0;
+  --color-danger: #d70015;
+  --color-ok: #248a3d;
+  --radius-group: 22px;
+  /* Display face (UI 2026-12-05): Archivo, condensed and heavy, for titles and numbers only; bundled, no web fetch. */
+  --font-display: "Archivo Variable", var(--font-sans);
+}
+
+html { -webkit-text-size-adjust: 100%; color-scheme: only light; } /* the app is light only: stops Chrome darkening it on a phone in dark mode */
+/* A real dark-mode rule that keeps it light: dark-mode tools that look for one then leave the page alone. */
+@media (prefers-color-scheme: dark) { html { color-scheme: only light; background: #fff0c9; color: #1c1c1e; } }
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible { outline: 2px solid #1c1c1e; outline-offset: 2px; border-radius: 8px; }
+[role="dialog"][tabindex="-1"]:focus-visible { outline: none; } /* the card itself takes focus on open; its controls keep the ring */
+.note-box:focus-visible { outline: none; } /* its border turns dark instead */
+/* Search fields show focus on their rounded box, not on the bare input inside it. */
+.search-box:focus-within { outline: 2px solid #1c1c1e; outline-offset: 2px; }
+.search-box input:focus-visible { outline: none; }
+
+/* Shared motion tokens: enter 250 ms, exit 180 ms, press 100 ms. */
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(1.08); } to { opacity: 1; transform: scale(1); } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.anim-sheet { animation: sheet-in 250ms cubic-bezier(0.32, 0.72, 0, 1); }
+.anim-fade { animation: fade-in 200ms ease-out; }
+.anim-pop { animation: pop-in 200ms ease-out; }
+.anim-toast { animation: toast-in 220ms ease-out; }
+/* The lead card's two stops (half way / whole card): its position is set inline; this animates the moves. */
+.sheet-motion { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-out; }
+/* Collapsible: animate grid rows, never height. */
+.crm-collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 250ms ease-out; }
+.crm-collapse[data-open="true"] { grid-template-rows: 1fr; }
+.crm-collapse > div { overflow: hidden; }
+.chev { transition: transform 200ms ease-out; }
+.pressable { transition: background-color 100ms ease-out, opacity 100ms ease-out; }
+.pressable:active { background-color: var(--color-fill); }
+.glass { background: rgba(255, 250, 236, 0.95); }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass { background: rgba(255, 250, 236, 0.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+}
+@media (prefers-reduced-transparency: reduce) { .glass { background: #fffaec; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Small logo loader: fades in after 300 ms, then breathes (1.4 s). */
+@keyframes breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.96); opacity: 0.82; } }
+.mini-loader { animation: fade-in 200ms ease-out 300ms both; }
+.mini-loader-tile { display: inline-flex; padding: 10px 12px; border-radius: 14px; background: var(--color-brand-gray); animation: breathe 1400ms ease-in-out infinite; }
+.mini-loader-tile img { display: block; width: 56px; height: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-sheet, .anim-fade, .anim-pop, .anim-toast { animation: none; }
+  .mini-loader-tile { animation: none; }
+  .crm-collapse, .chev, .pressable, .sheet-motion { transition: none; }
+}
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.px-safe { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+
+/* ---- restyle 2026-12-05: depth, display type, motion ------------------------------------------------------------ */
+.card { background: #fff; border-radius: var(--radius-group); box-shadow: 0 0 0 1px rgba(120, 90, 0, .07), 0 1px 2px rgba(120, 90, 0, .06), 0 14px 32px -18px rgba(120, 90, 0, .34); }
+.disp { font-family: var(--font-display); font-stretch: 75%; font-variant-numeric: tabular-nums; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes tile-in { from { opacity: 0; transform: translateY(10px) scale(.9); } to { opacity: 1; transform: none; } }
+.anim-rise { animation: rise 550ms cubic-bezier(.2, .8, .2, 1) both; }
+.anim-tile { animation: tile-in 450ms cubic-bezier(.2, .9, .3, 1.2) both; }
+/* Page change: slides in from the side of the tab it came from. */
+/* 2026-12-09: short and never blank (starts at .6), so a tab switch feels instant. */
+@keyframes page-l { from { opacity: .6; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes page-r { from { opacity: .6; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+/* backwards, not both: a transform left on the page after the slide would trap every fixed overlay inside it (the lead
+   card opened off-screen under the blur until a refresh). */
+.page-l { animation: page-l 160ms cubic-bezier(.2, .8, .2, 1) backwards; }
+.page-r { animation: page-r 160ms cubic-bezier(.2, .8, .2, 1) backwards; }
+/* Card stack on Today: the front card, two peeking behind. */
+.deck { position: relative; height: 252px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; }
+.deck.grabbing { cursor: grabbing; }
+.deck-card { position: absolute; inset: 0; border-radius: 26px; background: var(--color-ink); color: #fff; overflow: hidden; will-change: transform;
+  transition: transform 500ms cubic-bezier(.32, .72, 0, 1), opacity 400ms, background-color 400ms; }
+.deck-card::after { content: ""; position: absolute; right: -60px; top: -70px; width: 220px; height: 220px; border-radius: 50%; border: 28px solid rgba(252, 220, 97, .12); pointer-events: none; }
+.deck-card[data-pos="0"] { z-index: 4; }
+.deck-card[data-pos="1"] { z-index: 3; transform: translateY(16px) scale(.94); background: #48484a; }
+.deck-card[data-pos="2"] { z-index: 2; transform: translateY(30px) scale(.88); background: #8e8e93; }
+.deck-card[data-pos="3"] { z-index: 1; transform: translateY(34px) scale(.82); opacity: 0; }
+.deck-card:not([data-pos="0"]) > * { opacity: 0; }
+.deck-card > * { transition: opacity 300ms; }
+.deck-card.drag { transition: none; }
+.deck-card.fly-l { transform: translateX(-120%) rotate(-8deg); opacity: 0; transition: transform 340ms cubic-bezier(.4, 0, 1, 1), opacity 300ms; }
+.deck-card.from-l { transform: translateX(-120%) rotate(-8deg); opacity: 0; transition: none; }
+.deck-dots button span { display: block; width: 7px; height: 7px; border-radius: 9px; background: #d6ccb2; transition: width 300ms cubic-bezier(.2, .8, .2, 1), background-color 300ms; }
+.deck-dots button[aria-current="true"] span { width: 22px; background: var(--color-ink); }
+/* Chart bars grow from the baseline when their card comes to the front. */
+.bars rect.bar { fill: var(--color-brand); transform-box: fill-box; transform-origin: bottom; transform: scaleY(0); transition: transform 600ms cubic-bezier(.2, .8, .2, 1), opacity 150ms; }
+.bars.grown rect.bar { transform: scaleY(1); }
+.bars.picking rect.bar:not(.sel) { opacity: .38; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise, .anim-tile, .page-l, .page-r { animation: none; }
+  .deck-card, .deck-card > *, .deck-dots span, .bars rect.bar { transition: none; }
+  .bars rect.bar { transform: none; }
+}
+
+/* Sync pill (2026-12-06): red glow while syncing, green when synced, red when it did not finish. */
+.sync-pill { box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); transition: color 0.3s, box-shadow 0.3s; }
+.sync-syncing .sync-pill { color: var(--color-danger); animation: sync-red 1.4s ease-in-out infinite; }
+.sync-syncing .sync-icon { animation: sync-spin 1s linear infinite; }
+.sync-done .sync-pill { color: var(--color-ok); animation: sync-green 1.2s ease-out 2; box-shadow: 0 0 0 3px rgb(36 138 61 / 0.25); }
+.sync-failed .sync-pill { color: var(--color-danger); box-shadow: 0 0 0 2px rgb(215 0 21 / 0.35); }
+@keyframes sync-red { 0%, 100% { box-shadow: 0 0 0 0 rgb(215 0 21 / 0.45); } 50% { box-shadow: 0 0 0 8px rgb(215 0 21 / 0); } }
+@keyframes sync-green { from { box-shadow: 0 0 0 0 rgb(36 138 61 / 0.55); } to { box-shadow: 0 0 0 10px rgb(36 138 61 / 0); } }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-syncing .sync-pill, .sync-syncing .sync-icon, .sync-done .sync-pill { animation: none; }
+  .sync-syncing .sync-pill { box-shadow: 0 0 0 3px rgb(215 0 21 / 0.3); }
+}
+
+/* ---- premium restyle 2026-12-09: CRM brand band, title accent, tab pill ------------------------------------------ */
+body { background: radial-gradient(130% 55% at 50% 0%, #fff7dc 0%, var(--color-page) 62%) fixed, var(--color-page); }
+.brand-bar { position: relative; overflow: hidden; color: #fff; border-radius: 0 0 28px 28px;
+  background: radial-gradient(90% 140% at 100% 0%, rgba(252, 220, 97, .22) 0%, rgba(252, 220, 97, 0) 55%), linear-gradient(160deg, #2a251c 0%, #1a1712 70%);
+  box-shadow: 0 10px 28px -16px rgba(26, 23, 18, .55), inset 0 -1px 0 rgba(252, 220, 97, .28); }
+.brand-bar::after { content: ""; position: absolute; right: -70px; bottom: -110px; width: 220px; height: 220px; border-radius: 50%;
+  border: 26px solid rgba(252, 220, 97, .09); pointer-events: none; }
+/* A short CRM-yellow bar under each page title (a fill, never yellow text on cream). */
+.title-accent::after { content: ""; display: block; width: 34px; height: 5px; margin-top: 10px; border-radius: 4px; background: var(--color-brand); }
+.tab-pill { transition: background-color 180ms ease-out, transform 180ms cubic-bezier(.2, .8, .2, 1); }
+.tab-item:active .tab-pill { transform: scale(.92); }
+@media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } .tab-item:active .tab-pill { transform: none; } }
+
+/* ---- fitness-coach polish 2026-12-09: labels, cards ------------------------------------------------------------- */
+/* Small uppercase label over a group or a column (sporty, like a stats sheet). Muted is 5.4:1 on white and cream. */
+.eyebrow { font-size: 11.5px; line-height: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--color-muted); }
+.card { box-shadow: 0 0 0 1px rgba(120, 90, 0, .07), 0 1px 2px rgba(120, 90, 0, .05), 0 18px 36px -22px rgba(90, 66, 0, .38); }
+/* Warm greys behind the front card of the Today stack (were cool iOS greys). */
+.deck-card[data-pos="1"] { background: #3b342a; }
+.deck-card[data-pos="2"] { background: #6f6654; }
+
+/* ---- Outbox (2026-12-09): refresh spin, a sheen over a card being refreshed, an endless bar while sending --------- */
+.spin { animation: sync-spin 900ms linear infinite; }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.busy-sheen { position: relative; }
+.busy-sheen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 25%, rgba(252, 220, 97, .32) 50%, transparent 75%); animation: sheen 1.4s ease-in-out infinite; }
+.progress { height: 3px; overflow: hidden; background: var(--color-fill); }
+.progress::before { content: ""; display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--color-brand-strong); animation: indet 1.2s ease-in-out infinite; }
+@keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .spin, .busy-sheen::after, .progress::before { animation: none; } .progress::before { width: 100%; } }
+.no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }

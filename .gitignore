@@ -1,0 +1,37 @@
+# Credentials - never commit. clasp stores an OAuth refresh token here.
+.clasprc.json
+.env
+*.pem
+*_credentials.json
+
+# Deps
+node_modules/
+
+# Scratch / transient
+data/tmp/
+*.log
+Thumbs.db
+desktop.ini
+graphify-out/
+
+# Phase 3 reader runtime data (captures hold client message text)
+data/captures/
+data/captures-api/
+data/reader/
+
+# Claude Code per-machine settings (holds CRM_TEST_SHEET_ID)
+.claude/settings.local.json
+
+# Phase 4 template data (holds real outbound text)
+data/templates/
+data/matching/
+# WhatsApp service runtime data (state, log, lock)
+data/whatsapp/
+data/calls/
+data/weekly/
+
+# brainstorm mockups and plan workspaces (superpowers)
+.superpowers/
+
+# app tour video working files (audio, recordings)
+data/video/
