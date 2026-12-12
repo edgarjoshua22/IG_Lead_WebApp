@@ -1,0 +1,15 @@
+import {launch} from './cdp.mjs'; import fs from 'node:fs'; const [,,out,shots]=process.argv; fs.mkdirSync(out,{recursive:true});
+const b=await launch(1440,900,1);
+await b.send('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const D=Date,off=D.UTC(2026,11,13,8)-D.now();const N=()=>D.now()+off;window.Date=class extends D{constructor(...a){a.length?super(...a):super(N())}static now(){return N()}}})()`});
+const save=async n=>{await b.shot(`${shots}/${n}.png`); let h=await b.ev(`(()=>{const d=document.documentElement.cloneNode(true);d.querySelectorAll('script,#splash,link[rel=manifest]').forEach(x=>x.remove());return '<!doctype html>'+d.outerHTML})()`); h=h.replace('</head>','<style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>'); fs.writeFileSync(`${out}/${n}.html`,h)};
+const click=s=>b.ev(`(()=>{const e=[...document.querySelectorAll('button,a')].find(x=>(x.ariaLabel||x.innerText||'').startsWith(${JSON.stringify(s)})&&x.offsetParent);if(!e)throw new Error('no '+${JSON.stringify(s)});e.click();return e.outerHTML.slice(0,200)})()`);
+await b.go('http://127.0.0.1:5182/'); await b.sleep(2500); await save('desk');
+console.log(await click('Anna')); await b.sleep(1500); await save('deskcard');
+await b.size(390,844,2,true); await b.go('http://127.0.0.1:5182/'); await b.sleep(2500);
+console.log(await click('Show Welcome')); await b.sleep(1500); await save('phonechart');
+await b.ev(`document.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&/instagram/.test(a.href))e.preventDefault()},true);window.open=()=>null`);
+await b.ev(`[...document.querySelectorAll('button')].find(x=>/New followers/i.test(x.innerText)).click()`); await b.sleep(700);
+await b.ev(`[...document.querySelectorAll('button')].find(x=>/New followers/i.test(x.innerText)).scrollIntoView({block:'start'});scrollBy(0,-30)`); await b.sleep(500); await save('phonefollow');
+await b.ev(`[...document.querySelectorAll('a')].find(x=>/Fay/.test(x.ariaLabel||x.innerText)).click()`); await b.sleep(400); await save('phonetoast');
+console.log(await b.ev('scrollY+" "+document.body.scrollHeight'));
+await b.close();
