@@ -86,11 +86,11 @@ for (const f of FILES) {
   });
 }
 
-test('both install scripts add a 15-min watchdog trigger next to the logon trigger (IgnoreNew keeps one instance)', () => {
+test('both install scripts add a 2-min watchdog trigger next to the logon trigger (IgnoreNew keeps one instance)', () => {
   for (const f of ['install-reader.ps1', 'install-wa.ps1']) {
     const s = fs.readFileSync(path.join(__dirname, '..', '_tools', 'launcher', f), 'utf8');
     assert.ok(/New-ScheduledTaskTrigger\s+-AtLogOn/.test(s), f);
-    assert.ok(/-RepetitionInterval \(New-TimeSpan -Minutes 15\)/.test(s), f);
+    assert.ok(/-RepetitionInterval \(New-TimeSpan -Minutes 2\)/.test(s), f);
     assert.ok(/-MultipleInstances IgnoreNew/.test(s), f);
   }
 });

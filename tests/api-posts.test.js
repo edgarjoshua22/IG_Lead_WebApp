@@ -48,7 +48,7 @@ test('row shape: saved -> saves, Dublin stamps, caption cut to 200, insights pac
   const g = fakeGraph();
   const { rows, followers } = await collectPosts({ graph: g, now: NOW, lastFull: '2026-12-03' });
   assert.deepStrictEqual(rows[0], { post_id: '101', shortcode: 'DxA', permalink: 'https://www.instagram.com/p/DxA/', posted_at: '2026-12-03 06:05', media_type: 'VIDEO',
-    caption: 'x'.repeat(200), reach: 300, views: 400, likes: 81, comments: 2, saves: 5, shares: 2, follows: 1, metrics_updated_at: '2026-12-04 06:05' });
+    caption: 'x'.repeat(200), reach: 300, views: 400, likes: 81, comments: 2, saves: 5, shares: 2, follows: 1, metrics_updated_at: '2026-12-04 06:05', thumb: '', video: '' });
   assert.strictEqual(followers, 4321);
   for (const c of g.calls.filter((x) => x[0] === 'get' && x[1].endsWith('/insights'))) assert.strictEqual(c[3].bucket, 'post');
   assert.strictEqual(g.calls.find((x) => x[0] === 'pages')[3].bucket, 'post');
@@ -68,4 +68,28 @@ test('buildPostsBatch: a posts op that the schema accepts', () => {
   const b = buildPostsBatch(rows, NOW);
   assert.match(b.batch_id, /^batch-20261204-060500-posts$/);
   assert.deepStrictEqual(validateBatch(b), []);
+});
+
+test('post pictures: asked for with the same call; a video uses its still, a photo its image, none is blank', async () => {
+  const g = fakeGraph();
+  media[0].thumbnail_url = 'https://scontent.cdninstagram.com/v/still.jpg'; media[0].media_url = 'https://scontent.cdninstagram.com/v/video.mp4';
+  media[1].media_url = 'https://scontent.cdninstagram.com/v/photo.jpg';
+  try {
+    const { rows } = await collectPosts({ graph: g, now: NOW, lastFull: '2026-12-01' });
+    const fields = g.calls.find((x) => x[0] === 'pages')[2].fields.split(',');
+    assert.ok(fields.includes('media_url') && fields.includes('thumbnail_url'));
+    assert.deepStrictEqual(rows.map((r) => r.thumb), ['https://scontent.cdninstagram.com/v/still.jpg', 'https://scontent.cdninstagram.com/v/photo.jpg', '']);
+    // Edgar 2026-12-10: a video's own file (played in the dashboard); Meta leaves it out for reels it will not share.
+    assert.deepStrictEqual(rows.map((r) => r.video), ['https://scontent.cdninstagram.com/v/video.mp4', '', '']);
+    const { validateBatch } = require('../03_sheet/sheets/batch-schema');
+    assert.deepStrictEqual(validateBatch(buildPostsBatch(rows, NOW)), []);
+  } finally { delete media[0].thumbnail_url; delete media[0].media_url; delete media[1].media_url; }
+});
+
+test('newPostSeen (Edgar 2026-12-10): a recent post missing from the last posts run, or no record yet', () => {
+  const { newPostSeen } = require('../01_capture/instagram/api/posts.js');
+  assert.strictEqual(newPostSeen({ postIds: ['1', '2'] }, [{ post_id: '2' }, { post_id: '1' }]), false);
+  assert.strictEqual(newPostSeen({ postIds: ['1', '2'] }, [{ post_id: '3' }, { post_id: '2' }]), true);
+  assert.strictEqual(newPostSeen({}, [{ post_id: '1' }]), true, 'no record yet');
+  assert.strictEqual(newPostSeen({}, []), false);
 });

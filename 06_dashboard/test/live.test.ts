@@ -4,7 +4,8 @@ import assert from 'node:assert';
 import { createHmac } from 'node:crypto';
 import { createApp, type LiveStore } from '../src/worker/app.ts';
 import { addEvents, after, empty, parseMeta, resolve, sentSince, signatureOk, type LiveState } from '../src/worker/live.ts';
-import { fakeSheets, baseTabs, cookie, SECRET, NOW } from './fake.ts';
+import { fakeSheets, baseTabs, cookie, SECRET, NOW, D } from './fake.ts';
+import { SESSION_COOKIE, signValue } from '../src/worker/auth.ts';
 
 const APP_SECRET = 'meta-app-secret-not-real';
 const secrets = { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csecret', SESSION_SECRET: SECRET, META_VERIFY_TOKEN: 'verify-not-real', META_APP_SECRET: APP_SECRET, HOOK_TOKEN: 'hook-not-real' };
@@ -17,6 +18,9 @@ function memLive(): LiveStore & { st: LiveState } {
     async list(n: number) { return { seq: m.st.seq, events: after(m.st, n) }; },
     async seq() { return m.st.seq; },
     async sent(from: number) { return sentSince(m.st, from); },
+    out: new Map<string, number>(),
+    async signOut(e: string, at: number) { m.out.set(e, at); },
+    async signedOutAt(e: string) { return m.out.get(e) || 0; },
   };
   return m;
 }
@@ -114,4 +118,22 @@ test('no hub (local dev) or no secrets: Today still works, the hooks refuse', as
   assert.deepStrictEqual(await (await app.request('https://d/api/live', who)).json(), { seq: 0 });
   assert.strictEqual((await app.request('https://d/hook/meta?hub.mode=subscribe&hub.verify_token=&hub.challenge=1')).status, 403);
   assert.strictEqual((await app.request('https://d/hook/pc?after=0', { headers: { 'x-hook-token': '' } })).status, 403);
+});
+
+test('sign-out is a POST with x-crm and revokes that email\'s earlier sessions, a copied cookie included', async () => {
+  let t = NOW;
+  const app = createApp({ sheets: fakeSheets(baseTabs()), secrets, now: () => t, live: memLive() });
+  const old = { headers: { cookie: await cookie('owner@example.com') } }; // a pre-iat cookie: issued exp - 7 days
+  const copied = `${SESSION_COOKIE}=${await signValue(SECRET, { email: 'owner@example.com', iat: NOW - 1000, exp: NOW + D })}`;
+  assert.strictEqual((await app.request('https://d/api/me', old)).status, 200);
+  assert.strictEqual((await app.request('https://d/auth/logout', old)).status, 404); // GET is gone
+  assert.strictEqual((await app.request('https://d/auth/logout', { method: 'POST', ...old })).status, 403); // no x-crm
+  const out = await app.request('https://d/auth/logout', { method: 'POST', headers: { cookie: copied, 'x-crm': '1' } });
+  assert.strictEqual(out.status, 200);
+  assert.match(out.headers.get('set-cookie') || '', /crm_session=;.*Max-Age=0/);
+  assert.strictEqual((await app.request('https://d/api/me', old)).status, 401);
+  assert.strictEqual((await app.request('https://d/api/me', { headers: { cookie: copied } })).status, 401);
+  t = NOW + 5000; // signing in again afterwards works
+  const fresh = `${SESSION_COOKIE}=${await signValue(SECRET, { email: 'owner@example.com', iat: t, exp: t + D })}`;
+  assert.strictEqual((await app.request('https://d/api/me', { headers: { cookie: fresh } })).status, 200);
 });

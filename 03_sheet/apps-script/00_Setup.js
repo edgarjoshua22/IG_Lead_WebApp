@@ -415,7 +415,7 @@ function installTriggers_() {
   });
   ScriptApp.newTrigger('recomputeAll').timeBased().everyHours(4).create();
   ScriptApp.newTrigger('checkRecomputeRequest').timeBased().everyMinutes(5).create();
-  ScriptApp.newTrigger('alertCheck').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('alertCheck').timeBased().everyMinutes(5).create();
 }
 
 /**

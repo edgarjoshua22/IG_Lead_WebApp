@@ -13,7 +13,8 @@ const BACK_DAYS = 60;
 const RECENT_DAYS = 14;
 const FULL_EVERY_DAYS = 3;
 const METRICS = ['reach', 'views', 'saved', 'shares', 'total_interactions', 'follows'];
-const MEDIA_FIELDS = 'id,shortcode,permalink,timestamp,media_type,caption,like_count,comments_count';
+// media_url / thumbnail_url: the post picture for the dashboard (2026-12-10); Meta leaves media_url out for some media.
+const MEDIA_FIELDS = 'id,shortcode,permalink,timestamp,media_type,caption,like_count,comments_count,media_url,thumbnail_url';
 const minute = (ms) => dublinStamp(ms).slice(0, 16);
 const num = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
@@ -59,6 +60,10 @@ async function collectPosts({ graph, now, lastFull }) {
       media_type: m.media_type || '', caption: String(m.caption || '').slice(0, 200),
       reach: i.reach ?? null, views: i.views ?? null, likes: num(m.like_count), comments: num(m.comments_count),
       saves: i.saved ?? null, shares: i.shares ?? null, follows: i.follows ?? null, metrics_updated_at: minute(now),
+      // A video's still, else the photo (a video's media_url is the video itself). The link expires: renewed whenever this post is read (14 days daily, 60 every 3rd day).
+      thumb: String(m.thumbnail_url || (m.media_type !== 'VIDEO' && m.media_url) || ''),
+      // The video file itself, played in the dashboard (Edgar 2026-12-10); Meta leaves it out for reels it will not share.
+      video: String((m.media_type === 'VIDEO' && m.media_url) || ''),
     });
   }
   const me = await graph.get(`/${ig}`, { fields: 'followers_count' }, { bucket: 'post', gap: 'open', kind: 'node' });
@@ -86,9 +91,17 @@ async function runPosts({ graph, which, log, now = Date.now(), batchesDir, land 
   const file = path.join(dir, `${batch.batch_id}.json`);
   fs.writeFileSync(file, JSON.stringify(batch, null, 1));
   const res = land(file, { sheet: which, kind: 'posts', apply });
-  if (res.applied && r.full) graph.update((s) => ({ ...s, lastFullPosts: dublinStamp(now).slice(0, 10) }));
+  // postIds: which posts are on the Posts tab, so the 10-minute posts listing can spot a new one (newPostSeen).
+  if (res.applied) graph.update((s) => ({ ...s, postIds: r.rows.map((x) => x.post_id), ...(r.full ? { lastFullPosts: dublinStamp(now).slice(0, 10) } : {}) }));
   if (!res.applied && (res.reasons || []).length) await log('warn', `posts batch not applied: ${res.reasons.join('; ')}`.slice(0, 200));
   return { stopped: null, rows: r.rows.length, landed: !!res.applied };
+}
+
+// Edgar 2026-12-10: a post she made after the 06:00 run should not wait a day. True when the recent listing (every
+// 10 min, engage-posts.js) has a post the last applied posts run did not write, or there is no record yet.
+function newPostSeen(state, recent) {
+  const known = new Set((state && state.postIds) || []);
+  return (recent || []).some((p) => !known.has(String(p.post_id)));
 }
 
 async function main(argv) {
@@ -102,4 +115,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(require('./graph').scrub(e.message)); process.exit(1); });
-module.exports = { collectPosts, buildPostsBatch, runPosts, METRICS };
+module.exports = { collectPosts, buildPostsBatch, runPosts, METRICS, newPostSeen };

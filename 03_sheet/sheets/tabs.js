@@ -19,6 +19,8 @@ const cellText = (v) => (v === undefined || v === null ? '' : v);
 
 // Expected header names per tab (a live header must contain all of them).
 function expectedHeader(tab) {
+  if (tab === 'Prospects') return S.NEW_TABS.Prospects.slice(0, 8); // shortcode, posts: later columns, optional until provisioned
+  if (tab === 'Posts') return S.NEW_TABS.Posts.slice(0, 17); // thumb (R, 2026-12-10): optional until provisioned
   return tab === 'Exclude' ? EXCLUDE_HEADER : S.NEW_TABS[tab] || null;
 }
 

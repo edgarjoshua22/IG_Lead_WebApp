@@ -5,7 +5,7 @@
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { SheetsClient, Fetcher, CellIn } from './sheets.ts';
-import { createData, today, withLive, todayRow, sectionsOf, leadPage, prospectRow, prospectPage, syncedAt, templateList, leadColumns, leadVisible, actionsStart, type User, type Row } from './data.ts';
+import { createData, today, withLive, todayRow, sectionsOf, leadPage, prospectRow, prospectPage, PIC_RX, syncedAt, templateList, leadColumns, leadVisible, actionsStart, type User, type Row } from './data.ts';
 import schemaMod from '../../../03_sheet/sheets/schema.js';
 import rulesMod from '../../../02_match/templates/rules.js';
 import reviewMod from '../../../02_match/templates/review-actions.js';
@@ -24,6 +24,8 @@ export interface LiveStore {
   list(after: number): Promise<{ seq: number; events: LiveEvent[] }>;
   seq(): Promise<number>;
   sent(fromMs: number): Promise<{ handle: string; at: number }[]>;
+  signOut(email: string, at: number): Promise<void>;
+  signedOutAt(email: string): Promise<number>;
 }
 export interface Deps { sheets: SheetsClient; secrets: Secrets; now?: () => number; fetcher?: Fetcher; live?: LiveStore }
 type Vars = { Variables: { user: User } };
@@ -65,6 +67,21 @@ export function createApp(deps: Deps) {
   const app = new Hono<Vars>();
   const secure = (c: Context) => new URL(c.req.url).protocol === 'https:';
 
+  // OWASP WSTG review (2026-12-13): the Worker's own answers get the headers public/_headers gives the pages, JSON with
+  // people's data is never kept in a browser or proxy cache, and plain http goes to https (local dev stays on http).
+  app.use('*', async (c, next) => {
+    const u = new URL(c.req.url);
+    if (u.protocol === 'http:' && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) { u.protocol = 'https:'; return c.redirect(u.toString(), 301); }
+    await next();
+    const h = c.res.headers;
+    h.set('Strict-Transport-Security', 'max-age=31536000');
+    h.set('X-Content-Type-Options', 'nosniff');
+    h.set('X-Frame-Options', 'DENY');
+    h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (!h.has('Content-Security-Policy')) h.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox");
+    if (!h.has('cache-control')) h.set('Cache-Control', 'no-store');
+  });
+
   // ---- sign-in -------------------------------------------------------------------------------------------
   app.get('/auth/login', async (c) => {
     const state = randomState();
@@ -81,11 +98,28 @@ export function createApp(deps: Deps) {
     if (!email) return c.html(page('Sign-in failed', 'Google did not confirm the email address.', true), 403);
     const user = (await data.snapshot()).users.find((u) => u.email === email && u.active);
     if (!user) return c.html(page('Not on the list', 'This Google account is not allowed to use the dashboard. Ask Edgar to add it.', true), 403);
-    setCookie(c, SESSION_COOKIE, await signValue(secrets.SESSION_SECRET, { email, exp: now() + SESSION_DAYS * 86_400_000 }), { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400 });
+    setCookie(c, SESSION_COOKIE, await signValue(secrets.SESSION_SECRET, { email, iat: now(), exp: now() + SESSION_DAYS * 86_400_000 }), { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400 });
     return c.redirect('/');
   });
 
-  app.get('/auth/logout', (c) => { deleteCookie(c, SESSION_COOKIE, { path: '/' }); return c.redirect('/'); });
+  // Sign-out (2026-12-13 review): a POST with x-crm (another site cannot sign anyone out), and it revokes every session
+  // of that email issued before now, so a copied cookie stops working too (on every device of that person).
+  const outAt = new Map<string, { at: number; read: number }>();
+  const signedOutAt = async (email: string): Promise<number> => {
+    const hit = outAt.get(email);
+    if (!live || (hit && now() - hit.read < 60_000)) return hit?.at || 0;
+    // A hub failure keeps the last known time rather than locking everyone out.
+    const at = await live.signedOutAt(email).catch(() => hit?.at || 0);
+    outAt.set(email, { at, read: now() });
+    return at;
+  };
+  app.post('/auth/logout', async (c) => {
+    if (c.req.header('x-crm') !== '1') return c.json({ error: 'forbidden' }, 403);
+    const s = await verifyValue<{ email: string; exp: number }>(secrets.SESSION_SECRET, getCookie(c, SESSION_COOKIE), now());
+    if (s && live) { await live.signOut(s.email, now()); outAt.set(s.email, { at: now(), read: now() }); }
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.json({ ok: true });
+  });
 
   // ---- Meta webhooks and the PC bridge (2026-12-09) -------------------------------------------------------
   // Meta: GET is the one-time verify handshake, POST the signed events (checked on the raw body, then stored in the
@@ -126,8 +160,10 @@ export function createApp(deps: Deps) {
   // ---- session + role on every /api route ----------------------------------------------------------------
   app.use('/api/*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.header('x-crm') !== '1') return c.json({ error: 'forbidden' }, 403);
-    const s = await verifyValue<{ email: string; exp: number }>(secrets.SESSION_SECRET, getCookie(c, SESSION_COOKIE), now());
+    const s = await verifyValue<{ email: string; iat?: number; exp: number }>(secrets.SESSION_SECRET, getCookie(c, SESSION_COOKIE), now());
     if (!s) return c.json({ error: 'sign in' }, 401);
+    // Cookies from before iat existed count as issued 7 days before they expire.
+    if ((s.iat ?? s.exp - SESSION_DAYS * 86_400_000) <= await signedOutAt(s.email)) return c.json({ error: 'sign in' }, 401);
     const user = (await data.snapshot()).users.find((u) => u.email === s.email && u.active);
     if (!user) return c.json({ error: 'sign in' }, 401);
     c.set('user', user);
@@ -154,6 +190,29 @@ export function createApp(deps: Deps) {
 
   // Her posts for the Content section of Templates (owner and admin); the page shows 4 at a time (Edgar 2026-12-09).
   app.get('/api/posts', async (c) => c.json({ posts: await data.posts() }));
+  // A post's picture (PC post grid, 2026-12-10), fetched by the Worker like /api/pic: the link only from the Posts row.
+  app.get('/api/postpic/:shortcode', async (c) => {
+    const url = await data.postThumb(c.req.param('shortcode'));
+    if (!PIC_RX.test(url)) return c.body(null, 404);
+    const res = await (deps.fetcher || fetch)(url).catch(() => null);
+    const type = res?.headers.get('content-type') || '';
+    if (!res || !res.ok || !type.startsWith('image/')) return c.body(null, 404);
+    return new Response(res.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400' } });
+  });
+
+  // A post's video (Edgar 2026-12-10): Instagram's CDN refuses a page on another site (it checks the referrer), so the
+  // Worker fetches it, passing the browser's Range on for seeking; the link only from the Posts row.
+  app.get('/api/postvideo/:shortcode', async (c) => {
+    const url = await data.postVideo(c.req.param('shortcode'));
+    if (!PIC_RX.test(url)) return c.body(null, 404);
+    const range = c.req.header('range');
+    const res = await (deps.fetcher || fetch)(url, range ? { headers: { range } } : undefined).catch(() => null);
+    const type = res?.headers.get('content-type') || '';
+    if (!res || !(res.ok || res.status === 206) || !type.startsWith('video/')) return c.body(null, 404);
+    const h = new Headers({ 'content-type': type, 'cache-control': 'private, max-age=3600', 'accept-ranges': 'bytes' });
+    for (const k of ['content-length', 'content-range']) { const v = res.headers.get(k); if (v) h.set(k, v); }
+    return new Response(res.body, { status: res.status, headers: h });
+  });
 
   // Post + DM templates (owner and admin), read-only: the exact messages to copy. Editing comes with 6b step 2.
   app.get('/api/templates', async (c) => {
@@ -174,6 +233,18 @@ export function createApp(deps: Deps) {
       leadsMemo = { s, raw, body: JSON.stringify({ leads, stages: S.ALLOWED.stage, sources: S.ALLOWED.source, syncedAt: syncedAt(s), followingOk: s.following.size > 0 }) };
     }
     return c.body(leadsMemo.body, 200, { 'content-type': 'application/json; charset=UTF-8' });
+  });
+
+  // A prospect's profile picture, fetched from Instagram's CDN by the Worker (the CDN refuses other sites' pages).
+  // The link comes only from the Sheet, never from the page. Expired link -> 404 and the page shows initials.
+  app.get('/api/pic/:handle', async (c) => {
+    const r = prospectRow(await data.snapshot(), c.req.param('handle'));
+    const url = r ? String(r.pic ?? '') : '';
+    if (!PIC_RX.test(url)) return c.body(null, 404);
+    const res = await (deps.fetcher || fetch)(url).catch(() => null);
+    const type = res?.headers.get('content-type') || '';
+    if (!res || !res.ok || !type.startsWith('image/')) return c.body(null, 404);
+    return new Response(res.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400' } });
   });
 
   app.get('/api/lead/:handle', async (c) => {
@@ -335,6 +406,67 @@ export function createApp(deps: Deps) {
     return ok ? c.json({ ok: true }) : c.json({ error: 'written but the read-back differs; reload' }, 409);
   });
 
+  // PC round 2 (Edgar 2026-12-10): change up to 100 leads (one Leads page, 25/50/100) at once. One save for the group, because one
+  // per lead would run into Google's per-minute write limit; the same rules as one lead's save otherwise: each row found
+  // by handle and re-read, a lead changed since the page loaded skipped and named, notes prepended, values checked.
+  app.post('/api/leads/bulk', async (c) => {
+    const user = c.get('user');
+    const body = (await c.req.json().catch(() => ({}))) as { kind?: string; value?: string; text?: string; leads?: { handle?: string; stage_seen?: string }[] };
+    const kind = txt(body.kind); const value = txt(body.value);
+    const text = txt(body.text).replace(/\s+/g, ' ');
+    const leads = Array.isArray(body.leads) ? body.leads : [];
+    if (!leads.length || leads.length > 100) return c.json({ error: 'pick 1 to 100 leads' }, 400);
+    let label = ''; const want: Record<string, string> = {};
+    if (kind === 'stage') { if (!S.ALLOWED.stage.includes(value)) return c.json({ error: 'not a stage' }, 400); want.stage = value; label = `Stage: ${value}`; }
+    else if (kind === 'outcome') { if (!value || !S.ALLOWED.outcome.includes(value)) return c.json({ error: 'not an outcome' }, 400); want.outcome = value; label = `Outcome: ${value}`; }
+    else if (kind === 'note') { if (!text) return c.json({ error: 'write something' }, 400); if (text.length > MAX_NOTE) return c.json({ error: `keep it under ${MAX_NOTE} characters` }, 400); label = text; }
+    else if (kind === 'exclude') label = 'Excluded forever';
+    else return c.json({ error: 'unknown action' }, 400);
+
+    const s = await data.snapshot();
+    const [hdr, colA] = await deps.sheets.batchGet(['Tickets!A1:AS1', 'Tickets!A2:A']);
+    const header = (hdr[0] || []).map(txt);
+    const ix = (n: string) => header.indexOf(n);
+    if (WRITABLE.some((n) => ix(n) < 0) || ix('handle') !== 0) return c.json({ error: 'the Sheet columns changed; ask Edgar' }, 409);
+    const skipped: { handle: string; why: string }[] = [];
+    const found: { handle: string; r: number; seen: string }[] = [];
+    for (const l of leads) {
+      const handle = S.normHandle(txt(l.handle));
+      const hits = colA.map((x, i) => (S.normHandle((x || [])[0]) === handle ? i : -1)).filter((i) => i >= 0);
+      if (!handle || !leadVisible(s, handle) || !hits.length) skipped.push({ handle, why: 'not found' });
+      else if (hits.length > 1) skipped.push({ handle, why: 'on two rows of the Sheet' });
+      else found.push({ handle, r: hits[0] + 2, seen: txt(l.stage_seen) });
+    }
+    const rows = found.length ? await deps.sheets.batchGet(found.map((f) => `Tickets!A${f.r}:AS${f.r}`)) : [];
+    const name = user.display_name || user.email;
+    const at = new Date(now());
+    const note = kind === 'note' ? `${dublinStamp(at).slice(0, 16)} ${name} (note): ${label.replace(/\|/g, '/')}` : `${dublinDate(at)} ${name} (dashboard): ${label}`;
+    const updates: { range: string; values: string[][] }[] = [];
+    const saved: string[] = [];
+    found.forEach((f, i) => {
+      const row = (rows[i] || [])[0] || [];
+      const cur = (n: string) => txt(row[ix(n)]);
+      if (S.normHandle(row[0]) !== f.handle) return void skipped.push({ handle: f.handle, why: 'the Sheet moved' });
+      if (cur('stage') !== f.seen) return void skipped.push({ handle: f.handle, why: `changed by someone else (stage is now ${cur('stage') || 'blank'})` });
+      const cells: Record<string, string> = { ...want, notes: cur('notes') ? `${note} | ${cur('notes')}` : note };
+      for (const k of Object.keys(want)) if (cur(k) === want[k]) delete cells[k];
+      for (const [k, v] of Object.entries(cells)) updates.push({ range: `Tickets!${colA1(ix(k))}${f.r}`, values: [[v]] });
+      saved.push(f.handle);
+    });
+    if (saved.length) {
+      await deps.sheets.updateMany(updates);
+      await deps.sheets.appendCells('Actions', saved.map((h) => [{ date: toSerial(now()) }, h, kind, kind === 'note' ? '' : kind === 'exclude' ? 'manual' : value, kind === 'note' ? text : '', name]));
+      const newEx = kind === 'exclude' ? saved.filter((h) => !s.exclude.has(h)) : [];
+      if (newEx.length) await deps.sheets.appendCells('Exclude', newEx.map((h) => [h, 'manual', dublinDate(new Date(now()))]));
+      await setConfig('recompute_requested', true);
+      await logRow(`bulk ${kind}${value ? ` (${value})` : ''} ${saved.length} leads by ${user.email}${skipped.length ? `; skipped ${skipped.length}` : ''}`, 'ok');
+      data.clear();
+    }
+    const order = leads.map((l) => S.normHandle(txt(l.handle)));
+    skipped.sort((x, y) => order.indexOf(x.handle) - order.indexOf(y.handle));
+    return c.json({ ok: true, saved, skipped });
+  });
+
   // ---- Templates editing (round 3; owner and admin) -------------------------------------------------------------
   // The same message rules as the PC's `templates` batch (02_match/templates/rules.js). Matching reads Templates fresh
   // on every run, so new wording counts from the next run; sends already counted stay counted.
@@ -400,7 +532,8 @@ export function createApp(deps: Deps) {
   });
 
   // Content page (Edgar 2026-12-09): link a Killshot to the post it is for. Templates.post_id is the link the PC's post
-  // numbers and matcher already read. seen = the post_id the page showed (409 if it changed); one Killshot per post;
+  // numbers and matcher already read. seen = the post_id the page showed (409 if it changed); a post may have several
+  // Killshots (Edgar 2026-12-10), each Killshot one post;
   // '' unlinks.
   app.post('/api/templates/:id/post', async (c) => {
     const user = c.get('user');
@@ -418,7 +551,6 @@ export function createApp(deps: Deps) {
     const row = rows[i] || [];
     if (txt(row[ix('kind')]).toLowerCase() !== 'killshot') return c.json({ error: 'only a Killshot goes with a post' }, 400);
     if (txt(row[ix('post_id')]) !== seen) return c.json({ error: 'changed by someone else since you opened it; reload' }, 409);
-    if (pid && rows.some((r, j) => j !== i && txt((r || [])[ix('post_id')]) === pid)) return c.json({ error: 'that post already has a Killshot' }, 409);
     if (pid === seen) return c.json({ ok: true, unchanged: true });
     const r = i + 2;
     await deps.sheets.updateMany([{ range: `Templates!${colA1(ix('post_id'))}${r}`, values: [[pid]] }]);
@@ -542,6 +674,42 @@ export function createApp(deps: Deps) {
     });
   }
 
+  // The Chrome reader's switch (Edgar 2026-12-11): Config reader_mode, read by the PC reader service once a minute.
+  // on = also outside its hours, auto = its hours, off = paused. Its budget and breakers bind in every mode.
+  app.post('/api/reader/mode', adminOnly, async (c) => {
+    const mode = txt(((await c.req.json().catch(() => ({}))) as { mode?: string }).mode);
+    if (!['on', 'auto', 'off'].includes(mode)) return c.json({ error: 'pick on, auto or off' }, 400);
+    await setConfig('reader_mode', mode);
+    await logRow(`reader mode ${mode} by ${c.get('user').email}`, 'ok');
+    data.clear();
+    return c.json({ ok: true });
+  });
+
+  // Health "Read now" (Edgar 2026-12-11): ask the Chrome reader for her followers list or one post's likers next.
+  // Config reader_read = '<target>|<epoch ms>', taken by the PC within a minute; budget and breakers still bind.
+  app.post('/api/reader/read', adminOnly, async (c) => {
+    const target = txt(((await c.req.json().catch(() => ({}))) as { target?: string }).target);
+    if (target !== 'followers' && !/^[A-Za-z0-9_-]{5,40}$/.test(target)) return c.json({ error: 'pick new followers or a post' }, 400);
+    await setConfig('reader_read', `${target}|${now()}`);
+    await logRow(`reader read ${target} asked by ${c.get('user').email}`, 'ok');
+    return c.json({ ok: true, ...readState(`${target}|${now()}`) });
+  });
+  // Its progress, written back by the PC (Edgar 2026-12-11): asked -> reading -> done (people seen) | failed | lapsed.
+  // Read fresh (one small range), polled by Health every 10 s while a read is under way.
+  app.get('/api/reader/read', adminOnly, async (c) => {
+    const [v] = await deps.sheets.batchGet(['Config!A1:B']);
+    const row = (v || []).find((r) => txt(r[0]) === 'reader_read');
+    return c.json(readState(row ? txt(row[1]) : ''));
+  });
+  function readState(cell: string) {
+    const [target = '', at = '', state = '', n = ''] = cell.split('|');
+    const t = Number(at);
+    if (!target || !Number.isFinite(t) || !t) return { target: '', at: 0, state: 'none', n: null };
+    // An ask the PC never took (reader service down) shows as lapsed after 30 min, like the PC's own rule.
+    const st = state || (now() - t > 30 * 60_000 ? 'lapsed' : 'asked');
+    return { target, at: t, state: ['reading', 'done', 'failed', 'lapsed', 'asked'].includes(st) ? st : 'asked', n: n === '' ? null : Number(n) };
+  }
+
   // ---- admin: System health -------------------------------------------------------------------------------
   app.get('/api/health', adminOnly, async (c) => {
     const s = await data.snapshot();
@@ -566,6 +734,7 @@ export function createApp(deps: Deps) {
       followingCount: s.following.size,
       followingRefreshedAt: s.followingRefreshedAt,
       waPaused: truthy(s.config.wa_paused),
+      readerMode: ['on', 'off'].includes(txt(s.config.reader_mode).toLowerCase()) ? txt(s.config.reader_mode).toLowerCase() : 'auto',
       briefLastGoodAt: cellStamp(s.config.brief_last_good_at),
       matches,
       meta,

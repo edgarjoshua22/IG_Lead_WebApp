@@ -15,6 +15,8 @@ export const post = <T,>(path: string, body?: unknown) => fetch(path, {
   headers: { 'x-crm': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then((r) => { clearCache(); return handle<T>(r); });
+// Sign-out is a POST (the server revokes the session), then back to the start page whatever it answered.
+export const signOut = () => post('/auth/logout').catch(() => undefined).finally(() => { window.location.href = '/'; });
 
 // ---- The phone's cache (app speed 2026-12-04) -------------------------------------------------------------------
 // The last good answer per GET path, kept in memory only (gone on reload). A screen starts from peek() and always
@@ -62,22 +64,22 @@ type Span = Counts & { from: string; to: string; days: number };
 export interface DayPoint { date: string; welcome_dms: number | null; killshots: number | null; call_bookings: number | null }
 export interface Metrics { yesterday: Counts & { date: string; found: boolean }; week: Span; lastWeek: Span; days: DayPoint[]; months: { month: string; call_bookings: number | null }[] }
 // Phase 9: New followers and Post Engagers. label: Welcome DM | Killshot | Killshot from Thu 3 (greyed until then).
-export interface Prospect { handle: string; first: string; display_name: string; label: string; greyed: boolean; reason: string }
+export interface Prospect { handle: string; first: string; display_name: string; label: string; greyed: boolean; reason: string; pic?: boolean; followed?: string; engaged?: string; shortcode?: string; via?: 'like' | 'comment' | 'both' }
 export interface Today { needs: Item[]; followUps: Item[]; calls: Item[]; outcomes: Item[]; followers?: Prospect[]; engagers?: Prospect[]; metrics: Metrics | null; syncedAt: string; stale: boolean; followingOk: boolean }
 export interface PostStats { outbounds: number | null; replies: number | null; response_rate: number | null; calls_booked: number | null; engaged: number | null; qualified: number | null; engagement_at: string; reach: number | null; views: number | null; saves: number | null; shares: number | null; metrics_updated_at: string }
 // Her posts for the Content section (Edgar 2026-12-09).
-export interface PostCard { post_id: string; shortcode: string; permalink: string; posted_at: string; media_type: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; saves: number | null; shares: number | null; metrics_updated_at: string }
+export interface PostCard { post_id: string; shortcode: string; permalink: string; posted_at: string; media_type: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; saves: number | null; shares: number | null; metrics_updated_at: string; thumb?: boolean; video?: boolean }
 export interface Template { template_id: string; kind: string; post_id: string; slots: string[]; messages: string[]; stats: PostStats | null }
 export interface Lead {
   handle: string; first: string; display_name: string; stage: string; next_action: string; next_action_due: string;
   call_datetime: string; notes: string; igUrl: string; linkVerified: boolean; excerpt: { from: string; at: string; text: string }[];
   sections: string[]; stages: string[];
-  prospect?: { label: string; greyed: boolean; reason: string }; // Phase 9: a New follower / Post Engager card
+  prospect?: { label: string; greyed: boolean; reason: string; shortcode?: string; posts?: number; pic?: boolean }; // Phase 9: a New follower / Post Engager card; shortcode = an engager's latest post, posts = how many
 }
 export interface OutboxRow { outbox_id: string; created_at: string; kind: string; recipient: string; body: string; status: string; approved_by: string; approved_at: string; sent_at: string; error: string }
 export interface Outbox { rows: OutboxRow[]; paused: boolean; retry: { allowed: boolean; reason: string }; refresh?: { allowed: boolean; reason: string; day: string } }
 export interface LogRow { ts: string; job: string; status: string; detail: string }
-export interface Health { wa: LogRow | null; reader: LogRow | null; leadStateSyncedAt: string; followingCount: number; followingRefreshedAt: string; waPaused: boolean; briefLastGoodAt: string; matches: { waiting: number; decided: number } | { error: true } | null; meta: LogRow | null; problems: LogRow[] }
+export interface Health { wa: LogRow | null; reader: LogRow | null; leadStateSyncedAt: string; followingCount: number; followingRefreshedAt: string; waPaused: boolean; readerMode: 'on' | 'auto' | 'off'; briefLastGoodAt: string; matches: { waiting: number; decided: number } | { error: true } | null; meta: LogRow | null; problems: LogRow[] }
 // Phase 7: the week's Loom script (admin only).
 export interface Weekly { weeks: string[]; week: string | null; sections: { script: string; on_screen: string; figures: string } | null }
 // 6b step 2: Leads page and the admin Link Review / Exclusions lists.

@@ -399,3 +399,13 @@ test('linkWanted (2026-12-06): one inbox reload even with the inbox off (inboxCa
   assert.strictEqual(C.nextAction(p9({ inboxCap: 0 }), NOW).action, 'followers');
   assert.strictEqual(C.nextAction(p9({ inboxCap: 0, linkWanted: true, paused: true }), NOW).action, 'wait');
 });
+
+test('nextAction: force (dashboard reader mode On, Edgar 2026-12-11) acts outside the window; pause, trips and caps still stop it', () => {
+  const NIGHT = at('2026-01-15T02:00:00Z'); // 02:00 Dublin, outside the window
+  const s = (o) => base(Object.assign({ lastReloadAt: NIGHT - HOUR, queue: [{ threadId: 'a', kind: 'due', priority: 1 }] }, o));
+  assert.strictEqual(C.nextAction(s({}), NIGHT).action, 'wait');
+  assert.notStrictEqual(C.nextAction(s({ force: true }), NIGHT).action, 'wait');
+  assert.strictEqual(C.nextAction(s({ force: true, paused: true }), NIGHT).action, 'wait');
+  assert.strictEqual(C.nextAction(s({ force: true, tripped: true }), NIGHT).action, 'wait');
+  assert.strictEqual(C.nextAction(s({ force: true, used: 200 }), NIGHT).action, 'wait');
+});

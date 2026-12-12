@@ -59,6 +59,7 @@ async function getToken({ keyPath, fetchImpl = globalThis.fetch, now = Date.now,
   const assertion = await signJwt(key, iat);
   const res = await fetchImpl(TOKEN_URL, {
     method: 'POST',
+    signal: AbortSignal.timeout(30000), // a hung token call must not freeze the caller (2026-12-12)
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',

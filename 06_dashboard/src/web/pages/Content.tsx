@@ -4,8 +4,8 @@
 // moves the cards. No token, no API call; an embed loads only near the screen.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PostCard } from '../api.ts';
-import { Icon, niceDate } from '../ui.tsx';
-import { embedUrl } from '../iglink.ts';
+import { Icon, PostThumb, niceDate } from '../ui.tsx';
+import { embedUrl, igLink } from '../iglink.ts';
 
 export const PAGE = 4;
 const EMBED_HEADER = 54; // measured 2026-12-09: Instagram's embed header; the picture starts right below it
@@ -81,7 +81,7 @@ export function Carousel({ slides, start, labels }: { slides: ReactNode[]; start
         <div className="flex will-change-transform" style={{ transform: `translateX(calc(${-i * 100}% + ${dx ?? 0}px))`, transition: dx === null ? 'transform 340ms cubic-bezier(.22, .8, .2, 1)' : 'none' }}>
           {/* Each slide is at least 4:5 (the spacer) and grows with its content; the row takes the tallest, so the outbound
               side never needs a scroll of its own (an inner scroll kept the page from scrolling on iPhone). */}
-          {slides.map((s, k) => <div key={k} className="relative shrink-0 w-full grid *:[grid-area:1/1] overflow-hidden" aria-hidden={i !== k} inert={i !== k}><div aria-hidden="true" className="aspect-[4/5]" />{s}</div>)}
+          {slides.map((s, k) => <div key={k} className="relative shrink-0 w-full grid grid-cols-1 *:[grid-area:1/1] overflow-hidden" aria-hidden={i !== k} inert={i !== k}><div aria-hidden="true" className="aspect-[4/5]" />{s}</div>)}
         </div>
       </div>
       {i === start && start > 0 && <Chip side="l" onClick={() => go(start - 1)}>{labels[start - 1]}</Chip>}
@@ -105,16 +105,47 @@ function Chip({ side, onClick, children }: { side: 'l' | 'r'; onClick: () => voi
   );
 }
 
+// Videos play inside the app (Edgar 2026-12-10) in the page's own player, from the file Meta shares (p.video). Meta
+// shares none for some reels (licensed music); Instagram's embed will not play those either, so they get a plain
+// "Watch on Instagram" button instead of a surprise redirect. Everything else shows its stored picture, or Instagram's
+// embed still (never clickable) until the picture is stored.
+const typeBadge = (p: PostCard) => (
+  <span className="absolute bottom-2.5 left-3 h-7 px-2.5 rounded-full bg-ink/80 text-white text-[12px] font-bold flex items-center gap-1 pointer-events-none">
+    {p.media_type === 'VIDEO' && <Icon name="play" className="w-3 h-3" />}{typeOf(p)}
+  </span>
+);
 export function Thumb({ p }: { p: PostCard }) {
+  const [play, setPlay] = useState(false);
+  const vid = useRef<HTMLVideoElement>(null);
+  // Edgar 2026-12-10: a playing video pauses once less than half of it is on screen (scrolled or swiped past).
+  useEffect(() => {
+    const v = vid.current; if (!play || !v || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => { if (e && e.intersectionRatio < 0.5 && !v.paused) v.pause(); }, { threshold: [0, 0.5] });
+    io.observe(v);
+    return () => io.disconnect();
+  }, [play]);
+  const label = `${typeOf(p)} from ${niceDate(p.posted_at)}`;
+  if (play && p.video) return (
+    <div className="absolute inset-0 bg-ink">
+      <video ref={vid} src={`/api/postvideo/${encodeURIComponent(p.shortcode)}`} poster={p.thumb ? `/api/postpic/${encodeURIComponent(p.shortcode)}` : undefined} controls autoPlay playsInline aria-label={label}
+        onError={() => setPlay(false)} className="absolute inset-x-0 top-0 w-full aspect-[4/5] object-contain bg-black" />
+    </div>
+  );
   return (
-    <div className="absolute inset-0 bg-ink" role="img" aria-label={`${typeOf(p)} from ${niceDate(p.posted_at)}`}>
-      <div className="absolute inset-x-0 top-0 aspect-[4/5] overflow-hidden">
-      <iframe src={embedUrl(p.shortcode)} title="" aria-hidden="true" tabIndex={-1} loading="lazy" scrolling="no"
-        className="absolute inset-x-0 w-full border-0 pointer-events-none" style={{ top: -EMBED_HEADER, height: `calc(100% + ${EMBED_HEADER + 320}px)` }} />
-      </div>
-      <span className="absolute bottom-2.5 left-3 h-7 px-2.5 rounded-full bg-ink/80 text-white text-[12px] font-bold flex items-center gap-1">
-        {p.media_type === 'VIDEO' && <Icon name="play" className="w-3 h-3" />}{typeOf(p)}
-      </span>
+    <div className="absolute inset-0 bg-ink">
+      {p.thumb ? <PostThumb shortcode={p.shortcode} thumb label={label} className="absolute inset-x-0 top-0 aspect-[4/5]" />
+        : <div role="img" aria-label={label} className="absolute inset-x-0 top-0 aspect-[4/5] overflow-hidden">
+            <iframe src={embedUrl(p.shortcode)} title="" aria-hidden="true" tabIndex={-1} loading="lazy" scrolling="no"
+              className="absolute inset-x-0 w-full border-0 pointer-events-none" style={{ top: -EMBED_HEADER, height: `calc(100% + ${EMBED_HEADER + 320}px)` }} />
+          </div>}
+      {p.media_type === 'VIDEO' && (p.video
+        ? <button type="button" onClick={() => setPlay(true)} aria-label="Play the reel here" className="absolute inset-x-0 top-0 aspect-[4/5] grid place-items-center cursor-pointer">
+            <span className="w-16 h-16 rounded-full bg-ink/70 backdrop-blur grid place-items-center shadow-lg"><Icon name="play" className="w-7 h-7 text-white translate-x-0.5" /></span>
+          </button>
+        : <a {...igLink(p.permalink)} rel="noopener noreferrer" className="absolute right-3 bottom-2.5 h-9 px-3.5 rounded-full bg-white text-ink text-[13px] font-bold flex items-center gap-1.5 shadow pressable">
+            <Icon name="play" className="w-3.5 h-3.5" />Watch on Instagram
+          </a>)}
+      {typeBadge(p)}
     </div>
   );
 }

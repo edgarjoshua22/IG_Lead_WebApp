@@ -4,6 +4,7 @@
 // comments are dropped. Written to data/reader/recent-posts.json, which the Chrome reader (likers) and the Prospects
 // builder read, so neither depends on the gated Posts tab.
 const fs = require('node:fs');
+const { renameSync } = require('../../../_shared/lib/rename.js');
 const path = require('node:path');
 const { MetaStop } = require('./graph');
 const { dublinStamp } = require('./pace');
@@ -48,7 +49,7 @@ function writeRecent(file, result, now = Date.now()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify({ updated_at: now, posts: result.posts }));
-  fs.renameSync(tmp, file);
+  renameSync(tmp, file);
 }
 
 module.exports = { collectRecent, writeRecent, DAYS };

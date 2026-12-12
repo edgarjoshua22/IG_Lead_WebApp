@@ -24,6 +24,8 @@ function liveStore(env: Env): LiveStore {
     list: (after) => hub().list(after),
     seq: () => hub().seq(),
     sent: (fromMs) => hub().sent(fromMs),
+    signOut: (email, at) => hub().signOut(email, at),
+    signedOutAt: (email) => hub().signedOutAt(email),
   };
 }
 

@@ -35,3 +35,5 @@ data/weekly/
 
 # app tour video working files (audio, recordings)
 data/video/
+data/deploy/
+data/backup/

@@ -2,7 +2,7 @@
 
 Instagram lead-tracking CRM for the Coach (fitness coach): a Google Sheet, Node pipelines on the office
 PC, a Chrome reader extension, the Meta API, a WhatsApp service and a Cloudflare dashboard. **Start every session with
-`_meta/handoff/README.md` and the newest month file.** The full pre-trim version of this file (with old procedures) is
+`_meta/handoff/README.md` and the newest month file.** When something is down: `_meta/broken.md`. Deploys: `node _tools/cli/deploy.js [--apply]`. Privacy: `_meta/privacy.md`. The full pre-trim version of this file (with old procedures) is
 `_archive/claude-md/CLAUDE-2026-12-05-full.md`.
 
 ## Folder map (ICM layout, 2026-12-09)
@@ -45,12 +45,14 @@ contract (Inputs, Process, Outputs, Check). Read the stage's `CONTEXT.md` before
 - **No Facebook route of any kind** for the Meta API (Instagram Login only).
 - **Stop-and-ask (Edgar):** `provision.js --apply` on live, any repair after an apply exit 3, the first live batch of a
   new kind, merges, service restarts, extension reloads, `wrangler deploy`, gate approvals. Never restart the WhatsApp
-  service after 06:30 Dublin on a day with no brief yet.
+  service after 06:30 Dublin on a day with no brief yet. **Standing OK (Edgar 2026-12-11):** Claude may run
+  `restart-service.js reader` and `ctl.js reload-ext` without asking, at most once each per hour; the extension's own
+  tab recovery (`POST /recover`) runs unattended. WhatsApp restarts stay stop-and-ask.
 - **One session at a time:** `ListAgents` first; if a peer session on this project is busy, stay off IG/Sheet/git.
 - No real client names, handles or message text in docs, tests or commits.
 - Coach edits the Sheet by hand. Never assume only we changed it; run `node _tools/cli/tracker-watch.js diff --log`
   at session start and `snapshot` at the end (`tracker-diff` skill).
-- Git has no remote: commit before and after live writes. `data/transcripts/` and the ledger are tracked on purpose.
+- Git remote `origin` = private GitHub `edgarjoshua22/crm-lead-engine` (2026-12-09); commit before and after live writes, push after. `data/transcripts/` and the ledger are tracked on purpose.
 
 ## Writing to the Sheet (Phase 2)
 
@@ -157,7 +159,11 @@ node 01_capture/instagram/api/posts.js [--sheet live] [--apply]
 - Pace (Edgar 2026-12-07: Meta's own rules only): one call at a time, 2 s apart, DM poll every minute, no hourly cap;
   Meta's usage meter ≥90 % pauses 10 min. Breaker: 429, other 4xx or non-JSON stops it for the Dublin day; token errors
   (190/10/200) pause 1 h. **Never reset a trip or retry around it.**
-- Post numbers daily from 06:00 Dublin → batch op `posts` via gate kind `posts` (approved on live 2026-12-05).
+- Post numbers daily from 06:00 Dublin → batch op `posts` via gate kind `posts` (approved on live 2026-12-05); a post the 10-min listing
+  sees that the last run did not write gets its run at once (at most hourly, 2026-12-10). Posts col S `video` →
+  Worker `/api/postvideo` streams it (Instagram's CDN refuses other sites); no video link = "Watch on Instagram".
+- Content (2026-12-10/11): a post may have several Killshots; PostStats `engaged` / `qualified` = the post's Leads
+  generated (ever listed as Post Engagers, ledger `postLeads` in `data/reader/lead-state.live.json`) / Available leads.
 - API captures have no `thread_fbid`, so ingest never sets/clears `thread_url` from them.
 
 ## New followers and Post Engagers (Phase 9, live 2026-12-05)
@@ -190,6 +196,8 @@ it, never replay graphql, never spoof app-id/user-agent/headers.**
 - **Breakers:** any 429/4xx/non-JSON (API) or a challenge/login redirect, "Try again later" alert or two empty panes
   (DOM) stops everything for the Dublin day. Never reset, never probe, never retry; write it in the handoff and tell
   Edgar.
+- Restart a service with `node _tools/cli/restart-service.js reader|whatsapp` (a plain task start leaves the old
+  node process running); check the process start time after any restart Edgar reports.
 - **Pause the reader before driving the IG tab:** check `Get-ScheduledTask 'CRM Reader Service'` or `ctl.js status`
   `last contact`; `ctl.js pause [minutes]`, then `ctl.js resume` (also when aborting).
 - Big crawls are split across days. Agents (`ig-thread-reader`, `priority-curator`, `post-engagement-scan`) share the
@@ -200,7 +208,8 @@ it, never replay graphql, never spoof app-id/user-agent/headers.**
 MV3 extension `01_capture/instagram/reader-extension/` + service `01_capture/instagram/reader/service.js`
 (127.0.0.1:47321, Task Scheduler `CRM Reader Service`, needs header `x-reader-token`). Does only what a person does
 (reload inbox, one scroll, in-SPA open), active Dublin 06:30–07:00 and 08:00–23:30; works with Chrome minimized or
-covered (Edgar 2026-12-06; PC on, Chrome open, one IG tab). With `api_reader=live` it leaves the inbox to the Meta API and only
+covered (Edgar 2026-12-06; PC on, Chrome open, one IG tab). Dashboard Health has an On / Auto / Off switch (Config `reader_mode`,
+read once a minute): On also reads outside those hours, Off pauses; budget, caps and breakers bind in every mode. With `api_reader=live` it leaves the inbox to the Meta API and only
 reads followers/likers, plus one inbox reload (≥15 min apart) when the API brings new messages from a ticket with no
 `thread_url`, so ingest can set the verified link (Edgar 2026-12-06).
 Exclusions fail-closed. Captures go to `data/captures/<date>/`; `node 01_capture/instagram/ingest.js [--sheet live]` (also

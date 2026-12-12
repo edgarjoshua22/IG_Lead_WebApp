@@ -97,6 +97,8 @@ async function readConfig(client) {
   for (const k of TEXT_KEYS) out[k] = map.has(k) ? map.get(k) : '';
   for (const k of BOOL_KEYS) out[k] = parseBool(map.get(k));
   out.wa_paused = parsePaused(map.get('wa_paused'));
+  out.alerts_enabled = parseBool(map.get('alerts_enabled'));
+  out.alert_checked_at = Number(map.get('alert_checked_at')) || 0; // ms, stamped by the Sheet's alertCheck
   const delay = map.get('end_shift_delay_minutes');
   const d = typeof delay === 'number' ? delay : /^\s*\d+\s*$/.test(String(delay == null ? '' : delay)) ? Number(delay) : NaN;
   out.end_shift_delay_minutes = Number.isInteger(d) && d >= 0 ? d : DEFAULT_END_SHIFT_DELAY;

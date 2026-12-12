@@ -149,7 +149,7 @@ export function OutboxPage() {
   return (
     <div className="pb-28">
       <LargeTitle title="Outbox" right={<button type="button" onClick={reload} aria-label="Reload" className="w-11 h-11 rounded-full flex items-center justify-center pressable cursor-pointer"><Icon name="refresh" className="w-5 h-5" /></button>} />
-      <div className="px-safe">
+      <div className="px-safe lg:max-w-[760px]">
         {err && <Banner tone="warn">Could not reload just now ({err}). Showing the last list.</Banner>}
         {d.paused && <Banner tone="warn">WhatsApp sending is paused. Approved messages wait until you resume.</Banner>}
         <Group>

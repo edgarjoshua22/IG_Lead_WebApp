@@ -17,3 +17,13 @@ export function igLink(url: string, ua: string = typeof navigator === 'undefined
 // Instagram's public embed page for a post or reel (Content section, 2026-12-09): the picture, or the reel playing in
 // place, with no token and no API call.
 export const embedUrl = (shortcode: string) => `https://www.instagram.com/p/${encodeURIComponent(shortcode)}/embed/`;
+
+// The chat with one person (Edgar 2026-12-11: Welcome on a phone goes straight to her inbox with that person). Meta's
+// ig.me/m/<username> link; Android gets the app intent like igLink, iPhone the same-tab universal link.
+export function dmLink(handle: string, ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): { href: string; target?: string } | null {
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(handle)) return null;
+  const url = `https://ig.me/m/${handle}`;
+  if (/Android/i.test(ua)) return { href: `intent://ig.me/m/${handle}#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=${encodeURIComponent(url)};end` };
+  if (/iPhone|iPad|iPod/i.test(ua)) return { href: url };
+  return { href: url, target: '_blank' };
+}

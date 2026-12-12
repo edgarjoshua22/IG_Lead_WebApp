@@ -25,7 +25,7 @@ export function WeeklyPage() {
   return (
     <div className="pb-28">
       <NavBar back={{ to: '/admin/health', label: 'Health' }} title="Weekly" />
-      <div className="px-safe pt-4">
+      <div className="px-safe pt-4 lg:max-w-[760px]">
         {err && <Banner tone="bad">{err}</Banner>}
         {!d && !err && <Loading />}
         {d && !d.week && <Group><p className="px-4 py-3 text-[15px] text-muted">No script yet. Type /weekly on the PC after Thursday is counted.</p></Group>}

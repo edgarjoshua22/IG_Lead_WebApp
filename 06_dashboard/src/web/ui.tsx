@@ -1,10 +1,12 @@
 // iOS-style building blocks (design 2026-12-02-dashboard-ios-ui): navigation, grouped lists, collapsible sections,
 // action sheets, alerts, toasts, the tab bar and a small Lucide-style icon set (2 px stroke, no emoji icons).
-import { igLink } from './iglink';
+import { embedUrl, igLink } from './iglink';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { splash } from './splash.ts';
 import { pressIntent } from './intent.ts';
-import { prefetch } from './api.ts';
+import { prefetch, signOut } from './api.ts';
+import { countFrames } from './live.ts';
+import { createPortal } from 'react-dom';
 
 // ---- routing ---------------------------------------------------------------------------------------------------
 export function navigate(to: string) {
@@ -55,6 +57,9 @@ const PATHS: Record<string, string[]> = {
   minus: ['M5 12h14'],
   x: ['M18 6 6 18', 'm6 6 12 12'],
   play: ['M6 3l14 9-14 9z'],
+  dots: ['M12 5h.01', 'M12 12h.01', 'M12 19h.01'],
+  moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
+  sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'],
   image: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'],
   flame: ['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z'],
   refresh: ['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5'],
@@ -78,12 +83,13 @@ export function Logo({ size = 40 }: { size?: number }) {
 // ink, with a soft gold glow. Yellow is only ever a fill or text on ink (it is 1.4:1 on cream).
 export function BrandBar({ children }: { children?: ReactNode }) {
   return (
-    <div className="brand-bar pt-safe">
+    <div className="brand-bar pt-safe lg:hidden">
       <div className="px-safe flex items-center gap-3.5 pt-5 pb-6">
         <img src="/logo-mark.svg" alt="CRM" width={88} height={48} className="shrink-0 drop-shadow-[0_2px_10px_rgba(252,220,97,.25)]" style={{ width: 88, height: 48 }} />
         <span aria-hidden="true" className="w-px h-8 bg-brand/40" />
         <span className="disp text-[15px] font-extrabold tracking-[.32em] uppercase text-brand">Leads</span>
         {children && <span className="ml-auto min-w-0 text-right">{children}</span>}
+        <ThemeIcon />
       </div>
     </div>
   );
@@ -93,10 +99,10 @@ export function LargeTitle({ title, sub, right }: { title: string; sub?: ReactNo
   return (
     <header>
       <BrandBar />
-      <div className="px-safe flex items-end gap-2 pt-5 pb-4">
+      <div className="px-safe flex items-end gap-2 pt-5 pb-4 lg:pt-9 lg:pb-5">
         <div className="min-w-0 flex-1">
-          <h1 className="disp title-accent text-[44px] leading-[44px] font-black">{title}</h1>
-          {sub && <p className="text-[15px] text-muted mt-2">{sub}</p>}
+          <h1 className="disp title-accent text-[44px] leading-[44px] lg:text-[34px] lg:leading-[36px] font-black">{title}</h1>
+          {sub && <p className="text-[15px] lg:text-[14px] text-muted mt-2">{sub}</p>}
         </div>
         {right && <span className="shrink-0 flex items-center gap-1 pb-1">{right}</span>}
       </div>
@@ -121,12 +127,20 @@ export function NavBar({ back, title }: { back?: { to: string; label: string }; 
 
 // ---- people and markers (UI 2026-12-05) ----
 const AVATAR = ['#fde2b8', '#d9ecdf', '#e6e0f5', '#dceaf7', '#fbd9dc', '#efe4c8'];
-// The person's initial on a soft colour that stays the same for them (from the handle, or the name).
-export function Avatar({ name, seed = name, size = 40 }: { name: string; seed?: string; size?: number }) {
+// The person's initial on a soft colour that stays the same for them (from the handle, or the name); with src, their
+// profile picture over it (an expired picture just leaves the initial).
+export const picSrc = (handle: string) => `/api/pic/${encodeURIComponent(handle)}`;
+// ring (PC only, spec 2026-12-10 §9): an Instagram story ring - gradient for someone new to act on, grey once seen.
+export function Avatar({ name, seed = name, size = 40, src, ring }: { name: string; seed?: string; size?: number; src?: string; ring?: 'new' | 'seen' }) {
+  const [broken, setBroken] = useState(false);
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const ch = (name.replace(/^@/, '').match(/\p{L}|\d/u)?.[0] || '?').toUpperCase();
-  return <span aria-hidden="true" className="disp rounded-full grid place-items-center font-extrabold text-ink shrink-0 ring-2 ring-white shadow-[0_2px_8px_-2px_rgba(26,23,18,.25)]" style={{ width: size, height: size, fontSize: Math.round(size * 0.38), background: AVATAR[h % AVATAR.length] }}>{ch}</span>;
+  const face = <span aria-hidden="true" className="disp relative overflow-hidden rounded-full grid place-items-center font-extrabold text-ink shrink-0 ring-2 ring-white shadow-[0_2px_8px_-2px_rgba(26,23,18,.25)]" style={{ width: size, height: size, fontSize: Math.round(size * 0.38), background: AVATAR[h % AVATAR.length] }}>
+    {ch}
+    {src && !broken && <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className="absolute inset-0 w-full h-full object-cover" />}
+  </span>;
+  return ring ? <span className={ring === 'new' ? 'story-ring' : 'story-seen'}>{face}</span> : face;
 }
 // Sleek status chips (2026-12-09): fixed 28 px height, bold 12 px, the icon a touch smaller so the word leads.
 const PILL = { yellow: 'bg-brand text-ink', ink: 'bg-ink text-brand', red: 'bg-[#ffe7e9] text-[#b00012]', gray: 'bg-[#f4ecd8] text-[#4f4839]' };
@@ -146,8 +160,8 @@ export function Group({ header, footer, children, className = '' }: { header?: R
 }
 
 // onIntent: runs when a finger rests on the row (see intent.ts); used to start loading a card before the tap ends.
-type RowProps = { title: ReactNode; subtitle?: ReactNode; detail?: ReactNode; onClick?: () => void; to?: string; href?: string; chevron?: boolean; tone?: 'default' | 'danger' | 'accent'; icon?: ReactNode; disabled?: boolean; label?: string; onIntent?: () => void };
-export function Row({ title, subtitle, detail, onClick, to, href, chevron, tone = 'default', icon, disabled, label, onIntent }: RowProps) {
+type RowProps = { title: ReactNode; subtitle?: ReactNode; detail?: ReactNode; onClick?: () => void; to?: string; href?: string; chevron?: boolean; tone?: 'default' | 'danger' | 'accent'; icon?: ReactNode; disabled?: boolean; label?: string; onIntent?: () => void; link?: { href: string; target?: string } };
+export function Row({ title, subtitle, detail, onClick, to, href, chevron, tone = 'default', icon, disabled, label, onIntent, link }: RowProps) {
   const intentFn = useRef(onIntent);
   intentFn.current = onIntent;
   const intent = useRef<ReturnType<typeof pressIntent> | null>(null);
@@ -157,15 +171,15 @@ export function Row({ title, subtitle, detail, onClick, to, href, chevron, tone 
     <>
       {icon && <span className="shrink-0 text-muted">{icon}</span>}
       <span className="min-w-0 flex-1 text-left">
-        <span className={`block text-[16px] leading-[21px] font-semibold truncate ${color}`}>{title}</span>
-        {subtitle && <span className="block text-[13.5px] leading-[18px] mt-px text-muted truncate">{subtitle}</span>}
+        <span className={`block text-[16px] leading-[21px] lg:text-[15px] lg:leading-[20px] font-semibold truncate ${color}`}>{title}</span>
+        {subtitle && <span className="block text-[13.5px] leading-[18px] lg:text-[13px] mt-px text-muted truncate">{subtitle}</span>}
       </span>
-      {detail !== undefined && detail !== '' && <span className="shrink-0 text-[15px] text-muted text-right max-w-[45%] truncate">{detail}</span>}
+      {detail !== undefined && detail !== '' && <span className="shrink-0 text-[15px] lg:text-[14px] text-muted text-right max-w-[45%] truncate">{detail}</span>}
       {(chevron ?? !!(onClick || to)) && <Icon name="chevron-right" className="w-4 h-4 shrink-0 text-brand-gray" />}
     </>
   );
-  const cls = `w-full min-h-[52px] flex items-center gap-3.5 px-4 py-3 ${onClick || to || href ? 'pressable cursor-pointer' : ''} disabled:opacity-40`;
-  if (href) return <a {...igLink(href)} rel="noopener noreferrer" aria-label={label} className={cls} onClick={onClick}>{body}</a>;
+  const cls = `w-full min-h-[52px] lg:min-h-[46px] flex items-center gap-3.5 px-4 py-3 lg:py-2 ${onClick || to || href ? 'pressable row-hover cursor-pointer' : ''} disabled:opacity-40`;
+  if (link || href) return <a {...(link || igLink(href!))} rel="noopener noreferrer" aria-label={label} className={cls} onClick={onClick}>{body}</a>;
   if (to) return <Link to={to} label={label} className={cls}>{body}</Link>;
   if (onClick) return <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className={cls} {...(intent.current || {})}>{body}</button>;
   return <div className={cls}>{body}</div>;
@@ -178,25 +192,29 @@ function stored(key: string, dflt: boolean): boolean {
 }
 // icon: the section's tile (UI 2026-12-05); tone picks its glyph colour. 2026-12-09: every tile is warm ink with a
 // coloured glyph (gym-app style), except `ink`, which flips to a yellow tile so two dark tiles never sit alike.
-const TILE = { red: 'bg-ink text-[#ff8a8f]', yellow: 'bg-ink text-brand', ink: 'bg-brand text-ink', green: 'bg-ink text-[#7ddc9b]', gray: 'bg-ink text-[#e3d9bf]' };
-export function Collapsible({ id, title, count, defaultOpen = false, note, icon, children }: { id: string; title: string; count: number; defaultOpen?: boolean; note?: string; icon?: { name: string; tone: keyof typeof TILE }; children: ReactNode }) {
+export const TILE = { red: 'bg-ink text-[#ff8a8f]', yellow: 'bg-ink text-brand', ink: 'bg-brand text-ink', green: 'bg-ink text-[#7ddc9b]', gray: 'bg-ink text-[#e3d9bf]' };
+// scroll: the list shows about 8 people and scrolls inside the card (phone Today, Edgar 2026-12-11); at its top or bottom
+// the swipe carries on to the page (no overscroll-contain, Edgar 2026-12-10).
+export function Collapsible({ id, title, count, defaultOpen = false, note, icon, scroll, children, isOpen, onToggle }: { id: string; title: string; count: number; defaultOpen?: boolean; note?: string; icon?: { name: string; tone: keyof typeof TILE }; scroll?: boolean; children: ReactNode; isOpen?: boolean; onToggle?: () => void }) {
   const key = `crm.open.${id}`;
-  const [open, setOpen] = useState(() => stored(key, defaultOpen));
-  const toggle = () => { setOpen((o) => { try { window.localStorage.setItem(key, o ? '0' : '1'); } catch { /* private mode */ } return !o; }); };
+  const [own, setOwn] = useState(() => stored(key, defaultOpen));
+  // isOpen + onToggle: the page keeps one list open at a time (Edgar 2026-12-11); otherwise each remembers its own.
+  const open = isOpen ?? own;
+  const toggle = onToggle ?? (() => { setOwn((o) => { try { window.localStorage.setItem(key, o ? '0' : '1'); } catch { /* private mode */ } return !o; }); });
   const panel = `panel-${id}`;
   return (
     <section className="mb-3.5">
       <div className="card overflow-hidden">
-        <button type="button" onClick={toggle} aria-expanded={open} aria-controls={panel} className="w-full min-h-16 flex items-center gap-3.5 px-4 py-3 pressable cursor-pointer">
-          {icon && <span className={`w-10 h-10 rounded-[13px] grid place-items-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,.08)] ${TILE[icon.tone]}`}><Icon name={icon.name} className="w-5 h-5" /></span>}
-          <span className="disp flex-1 min-w-0 text-left text-[17px] min-[390px]:text-[19px] leading-[20px] min-[390px]:leading-[22px] font-extrabold uppercase tracking-[.02em]">{title}</span>
-          <span className={`disp min-w-9 h-8 px-2.5 rounded-full grid place-items-center text-[18px] font-extrabold ${count ? 'bg-brand text-ink' : 'bg-fill text-muted'}`}>{count}</span>
+        <button type="button" onClick={toggle} aria-expanded={open} aria-controls={panel} className="w-full min-h-16 lg:min-h-[52px] flex items-center gap-3.5 px-4 py-3 lg:py-2.5 pressable row-hover cursor-pointer">
+          {icon && <span className={`w-10 h-10 lg:w-8 lg:h-8 rounded-[13px] lg:rounded-[10px] grid place-items-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,.08)] ${TILE[icon.tone]}`}><Icon name={icon.name} className="w-5 h-5" /></span>}
+          <span className="disp flex-1 min-w-0 text-left text-[17px] min-[390px]:text-[19px] lg:text-[16px] leading-[20px] min-[390px]:leading-[22px] lg:leading-[20px] font-extrabold uppercase tracking-[.02em] lg:tracking-[.03em]">{title}</span>
+          <span className={`disp min-w-9 h-8 lg:min-w-8 lg:h-7 px-2.5 rounded-full grid place-items-center text-[18px] lg:text-[16px] font-extrabold ${count ? 'bg-brand text-ink' : 'bg-fill text-muted'}`}><CountUp value={count} /></span>
           <Icon name="chevron-up" className={`chev w-5 h-5 shrink-0 text-[#a39877] ${open ? '' : 'rotate-180'}`} />
         </button>
         <div id={panel} className="crm-collapse" data-open={open}>
           <div>
             {note && <p className="px-4 pb-3 -mt-0.5 text-[13px] leading-[18px] text-muted">{note}</p>}
-            <div className="border-t border-line divide-y divide-line" inert={!open}>{children}</div>
+            <div className={`border-t border-line divide-y divide-line ${scroll ? 'max-h-[524px] overflow-y-auto' : ''}`} inert={!open}>{children}</div>
           </div>
         </div>
       </div>
@@ -205,13 +223,25 @@ export function Collapsible({ id, title, count, defaultOpen = false, note, icon,
 }
 
 // ---- action sheet and alert ------------------------------------------------------------------------------------
+// Keeps Tab inside an open dialog (accessibility audit 2026-12-13: it walked out to the page behind): past the last
+// control back to the first, and Shift+Tab the other way round. Call it from the dialog's keydown handler.
+export function trapTab(e: KeyboardEvent, root: HTMLElement | null) {
+  if (e.key !== 'Tab' || !root) return;
+  const f = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => el.offsetParent !== null);
+  if (!f.length) return;
+  const a = document.activeElement;
+  const out = !root.contains(a) || a === root;
+  if (e.shiftKey ? out || a === f[0] : (out && a !== root) || a === f[f.length - 1]) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
+}
+
 function useDialog(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>('button, a, input, textarea')?.focus(), 30);
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); else trapTab(e, ref.current); };
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -272,15 +302,17 @@ export function Alert({ open, title, message, actions, onClose }: { open: boolea
 }
 
 // ---- toast -----------------------------------------------------------------------------------------------------
-type ToastT = { text: string; tone: 'ok' | 'bad' } | null;
-const ToastCtx = createContext<(text: string, tone?: 'ok' | 'bad') => void>(() => {});
+type ToastAction = { label: string; onClick: () => void };
+type ToastT = { text: string; tone: 'ok' | 'bad'; action?: ToastAction } | null;
+const ToastCtx = createContext<(text: string, tone?: 'ok' | 'bad', action?: ToastAction) => void>(() => {});
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<ToastT>(null);
   const timer = useRef<number>(0);
-  const show = useCallback((text: string, tone: 'ok' | 'bad' = 'ok') => {
-    setT({ text, tone });
+  // action: one button on the toast (an Undo, Edgar 2026-12-11), which stays 6 s so there is time to press it.
+  const show = useCallback((text: string, tone: 'ok' | 'bad' = 'ok', action?: ToastAction) => {
+    setT({ text, tone, action });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setT(null), tone === 'bad' ? 5000 : 2600);
+    timer.current = window.setTimeout(() => setT(null), action ? 6000 : tone === 'bad' ? 5000 : 2600);
   }, []);
   return (
     <ToastCtx.Provider value={show}>
@@ -290,6 +322,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={t.text} className={`anim-toast flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg text-[15px] font-medium max-w-[90vw] ${t.tone === 'ok' ? 'bg-ink text-white' : 'bg-danger text-white'}`}>
             <Icon name={t.tone === 'ok' ? 'check' : 'circleX'} className="w-4 h-4 shrink-0" />
             <span className="truncate">{t.text}</span>
+            {t.action && (
+              <button type="button" onClick={() => { const a = t.action!; setT(null); a.onClick(); }}
+                className="pointer-events-auto shrink-0 -my-1 ml-1 min-h-9 px-3 rounded-full bg-brand text-ink text-[14px] font-bold cursor-pointer">{t.action.label}</button>
+            )}
           </div>
         )}
       </div>
@@ -299,9 +335,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export const useToast = () => useContext(ToastCtx);
 
 // ---- tab bar (admin) -------------------------------------------------------------------------------------------
-export function TabBar({ items, path }: { items: { to: string; label: string; icon: string; match: (p: string) => boolean; prefetch?: string[] }[]; path: string }) {
+export type NavItem = { to: string; label: string; icon: string; match: (p: string) => boolean; prefetch?: string[] };
+export function TabBar({ items, path }: { items: NavItem[]; path: string }) {
   return (
-    <nav aria-label="Pages" className="fixed inset-x-3 z-30 mx-auto max-w-lg rounded-[24px] bg-ink/95 shadow-[0_12px_30px_rgba(0,0,0,.25)]" style={{ bottom: 'calc(env(safe-area-inset-bottom) + 10px)' }}>
+    <nav aria-label="Pages" className="lg:hidden fixed inset-x-3 z-30 mx-auto max-w-lg rounded-[24px] bg-ink/95 shadow-[0_12px_30px_rgba(0,0,0,.25)]" style={{ bottom: 'calc(env(safe-area-inset-bottom) + 10px)' }}>
       <div className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
         {items.map((it) => {
           const on = it.match(path);
@@ -318,6 +355,141 @@ export function TabBar({ items, path }: { items: { to: string; label: string; ic
   );
 }
 
+// True on a PC-sized screen (the `lg` breakpoint), for the few layouts that differ in structure, not just style.
+const WIDE = '(min-width: 1024px)';
+export function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => { const m = window.matchMedia(WIDE); const f = () => setWide(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  return wide;
+}
+
+// A number that counts to its new value when it changes (PC only, ~600 ms, one animation frame loop; phones and
+// reduced motion just show the new value).
+export function CountUp({ value }: { value: number }) {
+  const wide = useWide();
+  const [shown, setShown] = useState(value);
+  const prev = useRef(value);
+  useEffect(() => {
+    const from = prev.current;
+    prev.current = value;
+    if (!wide || from === value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(value); return; }
+    const f = countFrames(from, value, 600);
+    const t0 = performance.now();
+    let id = 0;
+    const step = (now: number) => { setShown(Math.round(f(now - t0))); if (now - t0 < 600) id = requestAnimationFrame(step); };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [value, wide]);
+  return <>{wide ? shown : value}</>; // phones: the new number in the same paint, as before
+}
+
+// A post's picture (PC, 2026-12-10): the Worker's /api/postpic over a dark tile; a missing or expired picture leaves the
+// tile. `children` draws on top (type label, hover numbers).
+// className must position it (relative or absolute): the picture fills it.
+export function PostThumb({ shortcode, thumb, label, className = 'relative', children }: { shortcode: string; thumb?: boolean; label: string; className?: string; children?: ReactNode }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span role="img" aria-label={label} className={`block overflow-hidden bg-ink ${className}`}>
+      {thumb !== false && !broken ? <img src={`/api/postpic/${encodeURIComponent(shortcode)}`} alt="" loading="lazy" onError={() => setBroken(true)} className="absolute inset-0 w-full h-full object-cover" />
+        // No stored picture (yet): Instagram's own embed, cropped to the picture, instead of a black tile.
+        : <iframe src={embedUrl(shortcode)} title="" aria-hidden="true" tabIndex={-1} loading="lazy" scrolling="no" className="absolute inset-x-0 w-full border-0 pointer-events-none" style={{ top: -54, height: 'calc(100% + 374px)' }} />}
+      {children}
+    </span>
+  );
+}
+
+// A panel that slides in from the right (PC), over a light scrim; Esc or the scrim closes it.
+export function SidePanel({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>('button')?.focus(), 30);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); else trapTab(e, ref.current); };
+    document.addEventListener('keydown', onKey);
+    return () => { window.clearTimeout(t); document.removeEventListener('keydown', onKey); prev?.focus?.(); };
+  }, [open, onClose]);
+  if (!open) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-40">
+      <div className="absolute inset-0 bg-black/10 anim-fade" onClick={onClose} aria-hidden="true" />
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={label} className="side-panel absolute inset-y-0 right-0 w-[460px] max-w-full overflow-y-auto bg-page rounded-l-[20px] shadow-2xl p-5">
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute top-1.5 right-1.5 z-10 w-11 h-11 rounded-full flex items-center justify-center text-ink pressable cursor-pointer"><Icon name="x" className="w-6 h-6" /></button>
+        <div className="pt-10">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// ---- sidebar (desktop, 2026-12-10) -------------------------------------------------------------------------------
+// The PC's navigation (>= 1024 px; the tab bar on smaller screens): the same items, the CRM mark, a live dot by the
+// last update and Sign out. A yellow pill slides to the active item.
+const NAV_H = 44;
+// Dark mode (Edgar 2026-12-11): PC and phone, saved on this device.
+const THEME_KEY = 'crm.theme';
+try { if (localStorage.getItem(THEME_KEY) === 'dark') document.documentElement.classList.add('dark'); } catch { /* private mode */ }
+function useTheme(): [boolean, () => void] {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const flip = () => { const d = !dark; setDark(d); document.documentElement.classList.toggle('dark', d); try { localStorage.setItem(THEME_KEY, d ? 'dark' : 'light'); } catch { /* private mode */ } };
+  return [dark, flip];
+}
+// Phone (Edgar 2026-12-11): the icon only, in the top bar.
+function ThemeIcon() {
+  const [dark, flip] = useTheme();
+  return (
+    <button type="button" onClick={flip} aria-label={dark ? 'Dark mode on. Switch to light mode' : 'Light mode on. Switch to dark mode'}
+      className="ml-auto w-11 h-11 -mr-2 rounded-full grid place-items-center text-brand cursor-pointer active:bg-white/10">
+      <Icon name={dark ? 'moon' : 'sun'} className="w-[22px] h-[22px]" />
+    </button>
+  );
+}
+function ThemeToggle() {
+  const [dark, flip] = useTheme();
+  return (
+    <button type="button" role="switch" aria-checked={dark} onClick={flip} className="nav-item w-full flex items-center gap-3 h-10 px-1 rounded-[10px] text-[13px] font-semibold text-[#cfc6b0] cursor-pointer">
+      <Icon name={dark ? 'moon' : 'sun'} className="w-4 h-4 shrink-0" /><span className="flex-1 text-left">{dark ? 'Dark mode' : 'Light mode'}</span>
+      <span aria-hidden="true" className={`shrink-0 inline-flex items-center w-9 h-5 p-0.5 rounded-full transition-colors ${dark ? 'bg-brand' : 'bg-white/25'}`}><span className={`block w-4 h-4 rounded-full bg-[#fff] shadow transition-transform ${dark ? 'translate-x-4' : 'translate-x-0'}`} /></span>
+    </button>
+  );
+}
+export function Sidebar({ items, path, syncedAt, stale }: { items: NavItem[]; path: string; syncedAt?: string; stale?: boolean }) {
+  const at = items.findIndex((it) => it.match(path));
+  return (
+    <nav aria-label="Pages" className="sidebar hidden lg:flex fixed inset-y-0 left-0 z-30 w-[232px] flex-col px-4 pt-7 pb-5 text-white">
+      <div className="flex items-center gap-3 px-2 pb-8">
+        <img src="/logo-mark.svg" alt="CRM" width={70} height={38} className="shrink-0 drop-shadow-[0_2px_10px_rgba(252,220,97,.25)]" style={{ width: 70, height: 38 }} />
+        <span aria-hidden="true" className="w-px h-6 bg-brand/40" />
+        <span className="disp text-[13px] font-extrabold tracking-[.32em] uppercase text-brand">Leads</span>
+      </div>
+      <div className="relative">
+        {at >= 0 && <span aria-hidden="true" className="nav-pill absolute inset-x-0 top-0 rounded-[12px] bg-brand" style={{ height: NAV_H, transform: `translateY(${at * NAV_H}px)` }} />}
+        {items.map((it, i) => (
+          <Link key={it.to} to={it.to} intent={it.prefetch && (() => it.prefetch!.forEach(prefetch))}
+            className={`nav-item relative flex items-center gap-3 px-3 rounded-[12px] text-[14px] font-semibold ${i === at ? 'text-ink' : 'text-[#cfc6b0]'}`}>
+            <span className="flex items-center gap-3 w-full" style={{ height: NAV_H }} aria-current={i === at ? 'page' : undefined}
+              onMouseEnter={() => it.prefetch?.forEach(prefetch)}>
+              <Icon name={it.icon} className="w-[19px] h-[19px] shrink-0" />{it.label}
+            </span>
+          </Link>
+        ))}
+      </div>
+      <div className="mt-auto space-y-3 px-2">
+        {syncedAt !== undefined && (
+          <p className="flex items-center gap-2 text-[12px] text-[#b9b09a]">
+            <span aria-hidden="true" className={`live-dot w-2 h-2 rounded-full ${stale ? 'bg-brand-gray' : 'bg-[#7ddc9b] on'}`} />
+            <span>{stale ? 'Out of date' : 'Live'} · updated {syncedAt ? niceDate(syncedAt) : 'unknown'}</span>
+          </p>
+        )}
+        <ThemeToggle />
+        <button type="button" onClick={signOut} className="nav-item w-full flex items-center gap-3 h-10 px-1 rounded-[10px] text-[13px] font-semibold text-[#cfc6b0]">
+          <Icon name="chevron-left" className="w-4 h-4" />Sign out
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 // ---- misc ------------------------------------------------------------------------------------------------------
 export function Banner({ tone, children }: { tone: 'warn' | 'bad'; children: ReactNode }) {
   const c = tone === 'bad' ? 'bg-[#fff0f1] text-[#8a000d]' : 'bg-brand-soft text-ink';
@@ -328,7 +500,7 @@ export function Banner({ tone, children }: { tone: 'warn' | 'bad'; children: Rea
 export function MiniLoader({ className = '' }: { className?: string }) {
   return (
     <div role="status" className={`mini-loader flex justify-center ${className}`}>
-      <span className="mini-loader-tile"><img src="/logo-mark.svg" alt="" width={56} height={31} /></span>
+      <span className="mini-loader-tile"><img src="/logo-mark.svg" alt="" width={56} height={31} /><span className="mini-loader-shine" /></span>
       <span className="sr-only">Loading</span>
     </div>
   );
@@ -347,6 +519,7 @@ export type SwipeSide = false | 'l' | 'r';
 export function SwipeRow({ children, open, onOpen, onDelete, onRight, label }: { children: ReactNode; open: SwipeSide; onOpen: (o: SwipeSide) => void; onDelete: () => void; onRight?: () => void; label: string }) {
   const W = 84;
   const [dx, setDx] = useState<number | null>(null);
+  const [menu, setMenu] = useState(false);
   // The live drag position is kept in the ref too: touch events can arrive faster than React re-renders.
   const st = useRef<{ x: number; y: number; lock: '' | 'x' | 'y'; dx: number | null } | null>(null);
   const base = open === 'l' ? -W : open === 'r' && onRight ? W : 0;
@@ -364,7 +537,7 @@ export function SwipeRow({ children, open, onOpen, onDelete, onRight, label }: {
   };
   const x = dx ?? base;
   return (
-    <div className="relative overflow-hidden">
+    <div className="swipe-row relative overflow-hidden">
       {onRight && (
         <button type="button" onClick={onRight} aria-label={`Welcome already sent to ${label}`} tabIndex={open === 'r' ? 0 : -1} hidden={x <= 0}
           className="absolute inset-y-0 left-0 flex flex-col items-center justify-center gap-0.5 bg-ok text-white text-[12px] font-semibold cursor-pointer" style={{ width: W }}>
@@ -377,8 +550,17 @@ export function SwipeRow({ children, open, onOpen, onDelete, onRight, label }: {
       </button>
       <div className="relative bg-white" style={{ transform: `translateX(${x}px)`, transition: dx === null ? 'transform 220ms ease-out' : 'none' }}
         onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd} onClickCapture={(e) => { if (open) { e.preventDefault(); e.stopPropagation(); onOpen(false); } }}>
-        {children}
+        <div className="pr-9">{children}</div>
+        {/* Edgar 2026-12-11: the row's actions behind the three dots, on every row, phone and PC (the swipe stays). */}
+        <button type="button" onClick={() => setMenu(true)} aria-label={`More for ${label}`} aria-haspopup="dialog"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-11 rounded-full grid place-items-center text-muted hover:text-ink hover:bg-fill cursor-pointer">
+          <Icon name="dots" className="w-5 h-5 [stroke-width:3]" />
+        </button>
       </div>
+      <Sheet open={menu} onClose={() => setMenu(false)} title={label}>
+        {onRight && <SheetButton onClick={() => { setMenu(false); onRight(); }}><Icon name="circleCheck" className="w-5 h-5 text-ok" />Welcome already sent</SheetButton>}
+        <SheetButton tone="danger" onClick={() => { setMenu(false); onDelete(); }}><Icon name="trash" className="w-5 h-5" />Exclude</SheetButton>
+      </Sheet>
     </div>
   );
 }

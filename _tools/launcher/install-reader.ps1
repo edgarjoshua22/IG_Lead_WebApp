@@ -45,12 +45,12 @@ $inner = "& '$nodeExe' '01_capture\instagram\reader\service.js' --sheet live *>>
 $psArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$inner`""
 
 $action    = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $psArgs -WorkingDirectory $repoRoot
-# Two triggers: at logon, and a 15-min watchdog. RestartCount does not catch every death (a console-close
+# Two triggers: at logon, and a 2-min watchdog (2026-12-12; was 15). RestartCount does not catch every death (a console-close
 # exit 0xC000013A after the laptop woke from standby, 2026-11-29 and 2026-12-02); with IgnoreNew the watchdog
 # only starts the task when it is not already running.
 $trigger   = @(
     (New-ScheduledTaskTrigger -AtLogOn -User $me),
-    (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15))
+    (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2))
 )
 $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
 $settings  = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `

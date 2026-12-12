@@ -99,7 +99,7 @@ const OUTBOX_KINDS = ['outbounds', 'brief', 'notice'];
 const OUTBOX_RECIPIENTS = ['coach', 'self'];
 
 const NEW_TABS = {
-  Posts: ['post_id', 'shortcode', 'permalink', 'posted_at', 'media_type', 'caption', 'topic_tag', 'hook_type', 'template_id', 'reach', 'views', 'likes', 'comments', 'saves', 'shares', 'follows', 'metrics_updated_at'],
+  Posts: ['post_id', 'shortcode', 'permalink', 'posted_at', 'media_type', 'caption', 'topic_tag', 'hook_type', 'template_id', 'reach', 'views', 'likes', 'comments', 'saves', 'shares', 'follows', 'metrics_updated_at', 'thumb', 'video'], // thumb (R) added 2026-12-10, video (S) 2026-12-10
   Templates: ['template_id', 'kind', 'post_id', 'msg_1', 'msg_2', 'msg_3', 'active', 'created_at', 'created_by'],
   Sends: ['send_id', 'sent_at', 'handle', 'template_id', 'kind', 'post_id', 'match', 'reviewed_by', 'worker', 'source'],
   Actions: ['ts', 'handle', 'action', 'reason', 'note', 'by'],
@@ -117,7 +117,9 @@ const NEW_TABS = {
   PostStats: ['template_id', 'kind', 'outbounds', 'replies', 'response_rate', 'calls_booked', 'engaged', 'qualified', 'engagement_at', 'reach', 'views', 'saves', 'shares', 'metrics_updated_at'],
   // 6b step 2b: partial matches still waiting for a decision, for the dashboard's Match Review page (lead-state.js).
   MatchReview: ['send_id', 'sent_at', 'handle', 'template_id', 'kind', 'text', 'decision', 'decided_by', 'decided_at'],
-  Prospects: ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at'],
+  // shortcode, posts (2026-12-09, later columns): an engager's latest post and how many recent posts they engaged with.
+  // pic (2026-12-10, later column): the profile picture link the reader saw (signed Instagram CDN, expires).
+  Prospects: ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at', 'shortcode', 'posts', 'pic'],
 };
 
 // [key, defaultValue, note] for the Config A:C settings block.
@@ -127,6 +129,7 @@ const CONFIG_KEYS = [
   ['whatsapp_recipient', '', 'WhatsApp number for Coach'],
   ['alert_email', '', "Blank = the trigger owner's address"],
   ['alerts_enabled', false, 'TRUE turns on alertCheck emails'],
+  ['alert_checked_at', '', 'set by alertCheck every 5 min (ms); the WhatsApp service warns when it is 30+ min old'],
   ['recompute_requested', false, 'Set TRUE by apply.js; checkRecomputeRequest clears it and runs recomputeAll'],
   ['reader_unread_hold_hours', 3, 'Hours the reader will not open a thread whose newest message is inbound'],
   ['whatsapp_self', '', "WhatsApp number for Edgar's own chat (notices)"],
@@ -134,6 +137,8 @@ const CONFIG_KEYS = [
   ['retry_brief_requested', false, "TRUE rebuilds today's brief within 5 min"],
   ['scan_requested', '', 'Set by the dashboard Sync button (epoch ms); the PC reader syncs at once'],
   ['scan_done', '', 'Epoch ms of the last Sync request the PC reader finished'],
+  ['reader_mode', 'auto', 'Dashboard Health switch for the Chrome reader: on (also outside its hours) / auto / off'],
+  ['reader_read', '', 'Dashboard Health "Read now": followers or a post shortcode, then | and the time asked (epoch ms)'],
   ['brief_last_good_at', '', 'Dublin time of the last successful brief data refresh'],
   ['lead_state_synced_at', '', 'Dublin time the PC last published LeadState/Following for the dashboard'],
   ['dashboard_url', '', 'https address of the dashboard; set it and WhatsApp approval links open the dashboard Outbox'],

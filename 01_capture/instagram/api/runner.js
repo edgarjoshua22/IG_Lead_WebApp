@@ -12,6 +12,8 @@ const REPOLL_GAP_MS = 5000; // Meta webhook polls (2026-12-09)
 const COMPARE_AFTER_MIN = 23 * 60 + 30;
 const POSTS_AFTER_MIN = 6 * 60;
 const ENGAGE_EVERY_MS = 10 * 60000; // recent posts + commenters + DM check for Post Engagers / New followers; every 10 min (Edgar 2026-12-07)
+// Edgar 2026-12-10: new followers are trigger-based: her follower count (one call) every 2 min; a rise reads the list.
+const FOLLOWERS_COUNT_EVERY_MS = 2 * 60000;
 const NOTICE = {
   tripped: 'Meta API stopped for today (limit warning). Nothing to do.',
   token: 'Meta access failed: the token needs replacing.',
@@ -26,6 +28,8 @@ function createApiRunner(deps) {
   let nextPollAt = 0;
   let engaging = false;
   let nextEngageAt = 0;
+  let counting = false;
+  let nextCountAt = 0;
 
   const load = () => P.loadState(stateFile);
   const save = (s) => P.saveState(stateFile, s);
@@ -92,6 +96,16 @@ function createApiRunner(deps) {
         .finally(() => { engaging = false; });
     }
 
+    if (deps.followers && !counting && !engaging && !paused && inActiveWindow(now) && now >= nextCountAt) {
+      counting = true;
+      nextCountAt = now + FOLLOWERS_COUNT_EVERY_MS;
+      Promise.resolve()
+        .then(() => deps.followers())
+        .then(async (r) => { if (r && r.stopped) await stopped(r.stopped); })
+        .catch(async (e) => { await deps.log('warn', scrub(`api follower count failed: ${e && e.message}`).slice(0, 200)); })
+        .finally(() => { counting = false; });
+    }
+
     if (!postsRunning && (minutes >= POSTS_AFTER_MIN || postsKick)) {
       const s = load();
       if (s.lastPosts !== date || postsKick) {
@@ -125,7 +139,9 @@ function createApiRunner(deps) {
   let lastPollEnd = -Infinity;
   const pollNow = () => { if (polling) repoll = true; else nextPollAt = Math.min(nextPollAt, lastPollEnd + REPOLL_GAP_MS); };
   const pollDue = () => !polling && clock() >= nextPollAt && inActiveWindow(clock());
-  return { tick, kick, pollNow, pollDue, isPolling: () => polling };
+  // A new post (Edgar 2026-12-10): post numbers only, at the next tick.
+  const postsNow = () => { postsKick = true; };
+  return { tick, kick, postsNow, pollNow, pollDue, isPolling: () => polling };
 }
 
 module.exports = { createApiRunner, NOTICE };

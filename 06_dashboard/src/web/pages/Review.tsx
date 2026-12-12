@@ -22,7 +22,7 @@ export function LinkReviewPage() {
   return (
     <div className="pb-28">
       <NavBar back={{ to: '/admin/health', label: 'Health' }} title="Link Review" />
-      <div className="px-safe pt-4">
+      <div className="px-safe pt-4 lg:max-w-[760px]">
         {err && <Banner tone="bad">{err}</Banner>}
         {!d && !err && <Loading />}
         {d && (
@@ -59,7 +59,7 @@ export function ExclusionsPage() {
   return (
     <div className="pb-28">
       <NavBar back={{ to: '/admin/health', label: 'Health' }} title="Exclusions" />
-      <div className="px-safe pt-4">
+      <div className="px-safe pt-4 lg:max-w-[760px]">
         {err && <Banner tone="bad">{err}</Banner>}
         {!d && !err && <Loading />}
         {d && (

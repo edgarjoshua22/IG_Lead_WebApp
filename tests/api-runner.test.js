@@ -137,6 +137,24 @@ test('engage runs on the first window tick, then not again for 30 min (Edgar 202
   assert.strictEqual(t.engages.length, 2);
 });
 
+test('the follower count (Edgar 2026-12-10) runs every 2 min in the window, never while paused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-f-'));
+  const t = { now: D(4, 9), counts: 0 };
+  const runner = createApiRunner({
+    stateFile: path.join(dir, 's.json'), clock: () => t.now, rand: () => 0, capturesDirFor: () => 'x',
+    poll: () => new Promise(() => {}), compare: async () => {}, posts: async () => ({ stopped: null }),
+    followers: async () => { t.counts += 1; return null; },
+    log: async () => {}, notice: async () => {},
+  });
+  await runner.tick({ mode: 'live', paused: true }); await flush();
+  assert.strictEqual(t.counts, 0, 'paused');
+  await runner.tick({ mode: 'live', paused: false }); await flush();
+  t.now += MIN; await runner.tick({ mode: 'live', paused: false }); await flush();
+  assert.strictEqual(t.counts, 1, 'not again within 2 min');
+  t.now += MIN; await runner.tick({ mode: 'live', paused: false }); await flush();
+  assert.strictEqual(t.counts, 2);
+});
+
 test('kick (Sync): the next tick polls and reads commenters now instead of waiting for their timers', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-k-'));
   const t = { now: D(4, 9), polls: 0, engages: 0, postsRuns: 0 };
@@ -177,4 +195,19 @@ test('pollNow (Meta webhook, 2026-12-09): DMs only, a request during a poll queu
   s.t.now += 4000; await s.tick('live');
   assert.strictEqual(s.t.polls.length, 3, 'idle: polls once 5 s have passed');
   assert.strictEqual(s.t.posts.length, posts, 'post numbers are not refreshed by a webhook');
+});
+
+test('postsNow (new post, Edgar 2026-12-10): the next tick refreshes post numbers only, not DMs or commenters', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-pn-'));
+  const t = { now: D(4, 15), polls: 0, engages: 0, postsRuns: 0 };
+  const runner = createApiRunner({
+    stateFile: path.join(dir, 's.json'), clock: () => t.now, rand: () => 0, capturesDirFor: () => 'x',
+    poll: async () => { t.polls += 1; return { stopped: null }; }, compare: async () => {}, posts: async () => { t.postsRuns += 1; return { stopped: null }; },
+    engage: async () => { t.engages += 1; return { stopped: null }; }, log: async () => {}, notice: async () => {},
+  });
+  await runner.tick({ mode: 'live', paused: false }); await flush();
+  assert.deepStrictEqual([t.polls, t.engages, t.postsRuns], [1, 1, 1], 'the day\'s run');
+  t.now += 20000; runner.postsNow();
+  await runner.tick({ mode: 'live', paused: false }); await flush();
+  assert.deepStrictEqual([t.polls, t.engages, t.postsRuns], [1, 1, 2]);
 });

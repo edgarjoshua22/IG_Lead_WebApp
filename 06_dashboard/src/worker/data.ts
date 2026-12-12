@@ -22,7 +22,7 @@ export type Row = Record<string, unknown>;
 export interface ListItem { handle: string; first: string; days?: number; when?: string; time?: string; text: string }
 export interface TodayLists { needs: ListItem[]; followUps: ListItem[]; calls: ListItem[]; outcomes: ListItem[] }
 // Phase 9: a New follower or Post Engager. label: Welcome DM | Killshot | Killshot from Thu 3 (greyed until then).
-export interface Prospect { handle: string; first: string; display_name: string; label: string; greyed: boolean; reason: string }
+export interface Prospect { handle: string; first: string; display_name: string; label: string; greyed: boolean; reason: string; pic?: boolean; followed?: string; engaged?: string; shortcode?: string; via?: 'like' | 'comment' | 'both' }
 // A tap counts as "not yet in the PC's TodayList" when it is no older than the last sync time minus this margin
 // (the PC reads Actions at the start of a sync and stamps the time at its end).
 export const SYNC_MARGIN_MS = 20 * 60_000;
@@ -58,7 +58,7 @@ export interface Snapshot {
 }
 export const DAILY_HEADER = ['date', 'welcome_dms', 'killshots', 'call_bookings', 'source', 'computed_at', 'partial'];
 export const TEMPLATE_HEADER = ['template_id', 'kind', 'post_id', 'msg_1', 'msg_2', 'msg_3', 'active'];
-export const PROSPECTS_HEADER = ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at'];
+export const PROSPECTS_HEADER = ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at']; // + shortcode, posts, pic (I:K, optional)
 export const POST_STATS_HEADER = ['template_id', 'kind', 'outbounds', 'replies', 'response_rate', 'calls_booked', 'engaged', 'qualified', 'engagement_at', 'reach', 'views', 'saves', 'shares', 'metrics_updated_at'];
 
 export class HeaderError extends Error {}
@@ -70,7 +70,7 @@ const RANGES = ['TodayList!A1:I', 'Exclude!A1:C', 'Following!A1:B', 'Users!A1:D'
   // Per-template numbers the PC publishes (round 3).
   'PostStats!A1:N',
   // New followers / Post Engagers the PC publishes (Phase 9). Provision the tab before deploying: a missing tab fails the read.
-  'Prospects!A1:H'];
+  'Prospects!A1:K'];
 const TICKET_COLS: [number, string[]][] = [[6, ['handle']], [7, ['stage']], [8, ['dnc', 'she_follows_now']], [9, ['gender']]];
 const EXPECT: Record<number, string[]> = {
   0: ['section', 'handle', 'first', 'days', 'when', 'time', 'text', 'display_name', 'excerpt_json'],
@@ -236,10 +236,12 @@ export function actionsStart(config: Record<string, unknown>): number {
 // ---- Content (Edgar 2026-12-09): her Instagram posts with their numbers, newest first ---------------------------
 // From the Posts tab the PC fills each morning (Meta API, Phase 8). The page embeds each post from its shortcode
 // (Instagram's public embed page, no token). Read on its own, only when the Templates page asks.
-export const POSTS_RANGE = 'Posts!A1:Q';
+export const POSTS_RANGE = 'Posts!A1:S';
 export interface PostCard {
   post_id: string; shortcode: string; permalink: string; posted_at: string; media_type: string; caption: string;
   views: number | null; reach: number | null; likes: number | null; comments: number | null; saves: number | null; shares: number | null; metrics_updated_at: string;
+  thumb: boolean; // a picture link is in the Sheet (shown through /api/postpic/:shortcode)
+  video: boolean; // a video file link is in the Sheet (streamed through /api/postvideo/:shortcode; Edgar 2026-12-10)
 }
 export function postList(values: unknown[][]): PostCard[] {
   const head = ((values || [])[0] || []).map(txt);
@@ -252,7 +254,8 @@ export function postList(values: unknown[][]): PostCard[] {
       permalink: /^https:\/\/www\.instagram\.com\//.test(txt(r.permalink)) ? txt(r.permalink) : `https://www.instagram.com/p/${txt(r.shortcode)}/`,
       posted_at: cellStamp(r.posted_at), media_type: txt(r.media_type), caption: txt(r.caption),
       views: n(r.views), reach: n(r.reach), likes: n(r.likes), comments: n(r.comments), saves: n(r.saves), shares: n(r.shares),
-      metrics_updated_at: cellStamp(r.metrics_updated_at),
+      metrics_updated_at: cellStamp(r.metrics_updated_at), thumb: PIC_RX.test(txt(r.thumb)),
+      video: PIC_RX.test(txt(r.video)),
     }))
     .sort((a, b) => b.posted_at.localeCompare(a.posted_at));
 }
@@ -319,20 +322,26 @@ export function leadVisible(s: Snapshot, handleIn: string): boolean {
 export function createData(sheets: SheetsClient, now: () => number = () => Date.now()) {
   let cached: Snapshot | null = null;
   let leadsCached: LeadsRaw | null = null;
-  let postsCached: { list: PostCard[]; loadedAt: number } | null = null;
+  let postsCached: { list: PostCard[]; thumbs: Map<string, string>; videos: Map<string, string>; loadedAt: number } | null = null;
   // Finished data is shared between requests; a read in progress never is: Cloudflare never settles a promise in a
   // request other than the one that created it, so a shared read whose request ended would fail every later request
   // (live 503s, 2026-12-04). A write (clear) bumps gen, so a read that started before it is not cached.
   let gen = 0;
+  const loadPosts = async () => {
+    if (postsCached && now() - postsCached.loadedAt < CACHE_MS) return postsCached;
+    const g = gen;
+    const [vals] = await sheets.batchGet([POSTS_RANGE]);
+    const thumbs = new Map(objects(vals || []).filter((r) => PIC_RX.test(txt(r.thumb))).map((r) => [txt(r.shortcode), txt(r.thumb)] as [string, string]));
+    const videos = new Map(objects(vals || []).filter((r) => PIC_RX.test(txt(r.video))).map((r) => [txt(r.shortcode), txt(r.video)] as [string, string]));
+    const fresh = { list: postList(vals || []), thumbs, videos, loadedAt: now() };
+    if (g === gen) postsCached = fresh;
+    return fresh;
+  };
   return {
-    async posts(): Promise<PostCard[]> {
-      if (postsCached && now() - postsCached.loadedAt < CACHE_MS) return postsCached.list;
-      const g = gen;
-      const [vals] = await sheets.batchGet([POSTS_RANGE]);
-      const list = postList(vals || []);
-      if (g === gen) postsCached = { list, loadedAt: now() };
-      return list;
-    },
+    async posts(): Promise<PostCard[]> { return (await loadPosts()).list; },
+    // The picture link of one post, from the Sheet only (never from the page).
+    async postThumb(shortcode: string): Promise<string> { return (await loadPosts()).thumbs.get(shortcode) || ''; },
+    async postVideo(shortcode: string): Promise<string> { return (await loadPosts()).videos.get(shortcode) || ''; },
     async leads(): Promise<LeadsRaw> {
       if (leadsCached && now() - leadsCached.loadedAt < CACHE_MS) return leadsCached;
       const g = gen;
@@ -385,12 +394,34 @@ function item(r: Row): ListItem {
   return { handle: normHandle(r.handle), first: txt(r.first), ...(days !== undefined && Number.isFinite(days) ? { days } : {}), when, time: txt(r.time), text: txt(r.text) };
 }
 
+// A profile picture link the reader saw: only a signed Instagram CDN link is ever fetched (by /api/pic).
+export const PIC_RX = /^https:\/\/[a-z0-9.-]+\.(cdninstagram\.com|fbcdn\.net)\//;
+
 function prospect(s: Snapshot, r: Row, now: number): Prospect {
   const from = cellStamp(r.from).slice(0, 10);
   const later = txt(r.action) === 'killshot' && !!from && from > dublinDateOf(now);
   const label = txt(r.action) === 'welcome' ? 'Welcome DM'
     : later ? `Killshot from ${new Date(`${from}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '')}` : 'Killshot';
-  return { handle: normHandle(r.handle), first: txt(r.first), display_name: txt(r.display_name), label, greyed: later, reason: txt(r.reason) };
+  // A New follower: how long ago they followed (blank from = an older follower who liked a post).
+  let followed: string | undefined;
+  if (txt(r.action) === 'welcome') {
+    const days = from ? Math.round((Date.parse(`${dublinDateOf(now)}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) : NaN;
+    followed = !Number.isFinite(days) ? 'followed a while ago' : days <= 0 ? 'followed today' : days === 1 ? 'followed yesterday' : `followed ${days} days ago`;
+  }
+  // A Post Engager: how long ago their latest engagement was (Prospects `at`; for a like, when the PC first saw it).
+  let engaged: string | undefined;
+  const at = dublinToUtcMs(cellStamp(r.at));
+  if (txt(r.section) === 'engagers' && Number.isFinite(at)) {
+    const min = Math.max(0, Math.floor((now - at) / 60000));
+    const days = Math.round((Date.parse(`${dublinDateOf(now)}T00:00:00Z`) - Date.parse(`${dublinDateOf(at)}T00:00:00Z`)) / 86400000);
+    engaged = min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 24 * 60 ? `${Math.floor(min / 60)} h ago` : days <= 1 ? 'yesterday' : `${days} days ago`;
+  }
+  // The post tag on the PC: how they engaged with the post the reason names first ("liked + commented on ..." = both).
+  const lead = txt(r.reason).split(/;| · /)[0];
+  const liked = /\bliked\b/.test(lead), commented = /\bcommented\b/.test(lead);
+  const via = liked && commented ? 'both' : liked ? 'like' : commented ? 'comment' : undefined;
+  return { handle: normHandle(r.handle), first: txt(r.first), display_name: txt(r.display_name), label, greyed: later, reason: txt(r.reason), ...(PIC_RX.test(txt(r.pic)) ? { pic: true } : {}), ...(followed ? { followed } : {}), ...(engaged ? { engaged } : {}),
+    ...(txt(r.shortcode) ? { shortcode: txt(r.shortcode) } : {}), ...(via ? { via } : {}) };
 }
 const prospectsOf = (s: Snapshot, section: string) => s.prospects.filter((r) => txt(r.section) === section && visible(s, txt(r.handle))
   && !(section === 'followers' && s.recentWelcomed.has(normHandle(r.handle))));
@@ -406,7 +437,7 @@ export function prospectPage(s: Snapshot, r: Row, now: number) {
   return {
     handle: p.handle, first: p.first, display_name: p.display_name, stage: '', next_action: '', next_action_due: '', call_datetime: '', notes: '',
     igUrl: `https://www.instagram.com/${p.handle}/`, linkVerified: false, excerpt: [], sections: [txt(r.section)], stages: [],
-    prospect: { label: p.label, greyed: p.greyed, reason: p.reason },
+    prospect: { label: p.label, greyed: p.greyed, reason: p.reason, shortcode: txt(r.shortcode), posts: Number(r.posts) || 0, pic: !!p.pic },
   };
 }
 
@@ -433,7 +464,8 @@ export function today(s: Snapshot, now: number) {
   const atMs = at ? dublinToUtcMs(at) : NaN;
   return {
     needs: of('needs'), followUps: of('followUps'), calls: of('calls'), outcomes: of('outcomes'), metrics: metrics(s, now),
-    followers: prospectsOf(s, 'followers').map((r) => prospect(s, r, now)), engagers: prospectsOf(s, 'engagers').map((r) => prospect(s, r, now)),
+    followers: prospectsOf(s, 'followers').map((r) => prospect(s, r, now)), // Newest engagement first (Edgar 2026-12-11).
+    engagers: prospectsOf(s, 'engagers').sort((a, b) => cellStamp(b.at).localeCompare(cellStamp(a.at))).map((r) => prospect(s, r, now)),
     syncedAt: at, stale: !Number.isFinite(atMs) || now - atMs > STALE_MS, followingOk: s.following.size > 0,
   };
 }

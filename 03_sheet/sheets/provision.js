@@ -52,6 +52,9 @@ async function planConfig(client) {
 const DAILY_PARTIAL = 'partial';
 // Phase 8: number columns appended to PostStats after launch (J1:N1).
 const POSTSTATS_LATER = S.NEW_TABS.PostStats.slice(9);
+// 2026-12-09: Prospects shortcode, posts (I1:J1) appended after launch; 2026-12-10: pic (K1).
+const PROSPECTS_LATER = S.NEW_TABS.Prospects.slice(8);
+const POSTS_LATER = S.NEW_TABS.Posts.slice(17); // thumb (R), video (S), 2026-12-10
 const OUTBOX_STATUS_COL = 5; // F, 0-based
 
 const statusRule = () => ({
@@ -120,6 +123,8 @@ async function plan(client, { src } = {}) {
   const headerFix = [];
   let dailyPartial = false;
   let postStatsTail = false;
+  let prospectsShortcode = false; // or the index in PROSPECTS_LATER of the first missing name
+  let postsThumb = false; // or the index in POSTS_LATER of the first missing name
   if (existing.length) {
     const g = await client.batchGet(existing.map((t) => `${t}!A1:Z1`));
     existing.forEach((t, i) => {
@@ -127,12 +132,26 @@ async function plan(client, { src } = {}) {
       if (!h.length) headerFix.push(t);
       else {
         // DailyCounts.partial is a later column: handled below by its own check, not as a missing name.
-        const gone = S.NEW_TABS[t].filter((n) => !h.includes(n) && !(t === 'DailyCounts' && n === DAILY_PARTIAL) && !(t === 'PostStats' && POSTSTATS_LATER.includes(n)));
+        const gone = S.NEW_TABS[t].filter((n) => !h.includes(n) && !(t === 'DailyCounts' && n === DAILY_PARTIAL) && !(t === 'PostStats' && POSTSTATS_LATER.includes(n)) && !(t === 'Prospects' && PROSPECTS_LATER.includes(n)) && !(t === 'Posts' && POSTS_LATER.includes(n)));
         if (gone.length) throw new ProvisionAbort(`Existing tab ${t} has a header missing ${gone.join(', ')}. Nothing written.`);
         if (t === 'PostStats') {
           const tail = h.slice(9, 9 + POSTSTATS_LATER.length);
           if (tail.every((v) => v === '')) postStatsTail = true;
           else if (POSTSTATS_LATER.some((n, i) => tail[i] !== n)) throw new ProvisionAbort(`PostStats J1 holds "${tail.filter(Boolean).join(', ')}"; expected blank or ${POSTSTATS_LATER.join(', ')}. Nothing written.`);
+        }
+        if (t === 'Prospects') {
+          const tail = PROSPECTS_LATER.map((_, i) => h[8 + i] || '');
+          const from = tail.indexOf('') === -1 ? tail.length : tail.indexOf('');
+          const ok = tail.every((v, i) => (i < from ? v === PROSPECTS_LATER[i] : v === ''));
+          if (ok && from < tail.length) prospectsShortcode = from;
+          else if (!ok) throw new ProvisionAbort(`Prospects I1 holds "${tail.filter(Boolean).join(', ')}"; expected blank or ${PROSPECTS_LATER.join(', ')}. Nothing written.`);
+        }
+        if (t === 'Posts') {
+          const tail = POSTS_LATER.map((_, i) => h[17 + i] || '');
+          const from = tail.indexOf('') === -1 ? tail.length : tail.indexOf('');
+          const ok = tail.every((v, i) => (i < from ? v === POSTS_LATER[i] : v === ''));
+          if (ok && from < tail.length) postsThumb = from;
+          else if (!ok) throw new ProvisionAbort(`Posts R1 holds "${tail.filter(Boolean).join(', ')}"; expected blank or ${POSTS_LATER.join(', ')}. Nothing written.`);
         }
         if (t === 'DailyCounts') {
           const g1 = h[S.NEW_TABS.DailyCounts.indexOf(DAILY_PARTIAL)] || '';
@@ -159,11 +178,13 @@ async function plan(client, { src } = {}) {
   const items = [];
   if (dailyPartial) items.push('DailyCounts partial header');
   if (postStatsTail) items.push('PostStats number columns');
+  if (prospectsShortcode !== false) items.push(`Prospects ${PROSPECTS_LATER.slice(prospectsShortcode).join(', ')} header`);
+  if (postsThumb !== false) items.push(`Posts ${POSTS_LATER.slice(postsThumb).join(', ')} header`);
   if (outboxValidation) items.push(outboxState === 'replace' ? 'Outbox status validation (replace existing rule)' : 'Outbox status validation');
   const lists = await planListExtensions(client, sheets);
   for (const l of lists) items.push(`${l.label}: add ${l.add.join(', ')}`);
 
-  return { sheets, create, headerFix, tickets, config, seed, dailyPartial, postStatsTail, outboxValidation, lists, items, nothing: !create.length && !headerFix.length && !tickets && !config && !seed && !dailyPartial && !postStatsTail && !outboxValidation && !lists.length };
+  return { sheets, create, headerFix, tickets, config, seed, dailyPartial, postStatsTail, prospectsShortcode, postsThumb, outboxValidation, lists, items, nothing: !create.length && !headerFix.length && !tickets && !config && !seed && !dailyPartial && !postStatsTail && prospectsShortcode === false && postsThumb === false && !outboxValidation && !lists.length };
 }
 
 function describe(p) {
@@ -203,6 +224,10 @@ function structureRequests(p) {
   }
   if (p.postStatsTail) {
     reqs.push({ updateCells: { ...BOLD_HEADER(POSTSTATS_LATER), start: { sheetId: p.sheets.get('PostStats'), rowIndex: 0, columnIndex: 9 } } });
+  }
+  if (p.postsThumb !== false) reqs.push({ updateCells: { ...BOLD_HEADER(POSTS_LATER.slice(p.postsThumb)), start: { sheetId: p.sheets.get('Posts'), rowIndex: 0, columnIndex: 17 + p.postsThumb } } });
+  if (p.prospectsShortcode !== false) {
+    reqs.push({ updateCells: { ...BOLD_HEADER(PROSPECTS_LATER.slice(p.prospectsShortcode)), start: { sheetId: p.sheets.get('Prospects'), rowIndex: 0, columnIndex: 8 + p.prospectsShortcode } } });
   }
   if (p.outboxValidation) {
     reqs.push({ setDataValidation: { range: { sheetId: ids.get('Outbox'), startRowIndex: 1, startColumnIndex: OUTBOX_STATUS_COL, endColumnIndex: OUTBOX_STATUS_COL + 1 }, rule: statusRule() } });

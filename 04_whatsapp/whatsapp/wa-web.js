@@ -24,7 +24,7 @@ const SELECTORS = {
   dialog: 'div[role="dialog"], [data-animate-modal-popup="true"]',
 };
 const URL_BASE = 'https://web.whatsapp.com';
-const COMPOSER_WAIT_MS = 45000;
+const COMPOSER_WAIT_MS = 75000; // was 45 s after a full load; now counted from DOM ready (2026-12-12)
 const INVALID_DIALOG = /invalid/i;
 const CONFIRM_WAIT_MS = 60000;
 const POLL_MS = 500;
@@ -116,7 +116,8 @@ function createWa({ profileDir, playwright, log = () => {}, confirmMs = CONFIRM_
     const gone = () => { st = 'closed'; log('wa: window closed'); };
     if (typeof ctx.on === 'function') ctx.on('close', gone);
     if (typeof page.on === 'function') page.on('close', gone);
-    await page.goto(URL_BASE);
+    // WhatsApp Web's full 'load' can take over 30 s (2026-12-12: two starts died on it); refresh() waits for the app.
+    await page.goto(URL_BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
     log('wa: window open');
   }
 
@@ -138,7 +139,7 @@ function createWa({ profileDir, playwright, log = () => {}, confirmMs = CONFIRM_
     // Before Enter is pressed any failure is definitive (nothing went out). After it, failures are 'unconfirmed'.
     let pressed = false;
     try {
-      await page.goto(`${URL_BASE}/send?phone=${encodeURIComponent(digits)}`);
+      await page.goto(`${URL_BASE}/send?phone=${encodeURIComponent(digits)}`, { waitUntil: 'domcontentloaded', timeout: 90000 }); // the full load now takes 30 s+ (2026-12-12); the chat check below waits for the box
       const composer = page.locator(SELECTORS.composer).first();
       const dialog = page.locator(SELECTORS.dialog).first();
       const deadline = Date.now() + composerMs;

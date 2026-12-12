@@ -54,7 +54,8 @@ test('link a Killshot to a post: written to Templates.post_id; stale, taken, unk
     return { status: res.status, json: await res.json() as any };
   };
   assert.strictEqual((await link('Test killshot post', { post_id: '9', seen: '' })).status, 404, 'no such post');
-  assert.match((await link('Test killshot post', { post_id: '2', seen: '' })).json.error, /already has a Killshot/);
+  assert.strictEqual((await link('Test killshot post', { post_id: '2', seen: '' })).status, 200, 'a post can have more than one Killshot (Edgar 2026-12-10)');
+  assert.strictEqual((await link('Test killshot post', { post_id: '', seen: '2' })).status, 200, 'unlink again');
   assert.strictEqual((await link('Test killshot post', { post_id: '1', seen: 'x' })).status, 409, 'stale');
   assert.strictEqual((await link('Test welcome', { post_id: '1', seen: '' })).status, 400);
   assert.strictEqual((await link('Test killshot post', { post_id: '1', seen: '' })).status, 200);
@@ -63,4 +64,42 @@ test('link a Killshot to a post: written to Templates.post_id; stale, taken, unk
   assert.match(String(tabs.SystemLog[tabs.SystemLog.length - 1][3]), /^template Test killshot post linked to post 1/);
   assert.strictEqual((await link('Test killshot post', { post_id: '', seen: '1' })).status, 200);
   assert.strictEqual(row()[2], '');
+});
+
+test('post pictures: postList says which posts have one; /api/postpic fetches it from the Posts row only', async () => {
+  const CDN = 'https://scontent.cdninstagram.com/v/fake.jpg';
+  const tabs = baseTabs();
+  tabs.Posts = [HEAD.slice(), row({ post_id: '1', shortcode: 'AbC_123', posted_at: '2026-12-01 09:00', thumb: CDN }), row({ post_id: '2', shortcode: 'XyZ-987', posted_at: '2026-12-02 08:00', thumb: 'https://evil.example/x.jpg' }), row({ post_id: '3', shortcode: 'NoPic01', posted_at: '2026-12-02 07:00' })];
+  assert.deepStrictEqual(postList(tabs.Posts).map((p) => [p.shortcode, p.thumb]), [['XyZ-987', false], ['NoPic01', false], ['AbC_123', true]]);
+  const asked: string[] = [];
+  const mkApp = (fetcher: (u: string) => Promise<Response>) => createApp({ sheets: fakeSheets(tabs), secrets: { GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 'c', SESSION_SECRET: SECRET }, now: () => NOW, fetcher });
+  const app = mkApp(async (u) => { asked.push(u); return new Response('img', { headers: { 'content-type': 'image/jpeg' } }); });
+  assert.strictEqual((await app.request('https://d/api/postpic/AbC_123')).status, 401, 'needs a session');
+  const h = { headers: { cookie: await cookie('owner@example.com') } };
+  const ok = await app.request('https://d/api/postpic/AbC_123', h);
+  assert.strictEqual(ok.status, 200);
+  assert.strictEqual(ok.headers.get('cache-control'), 'private, max-age=86400');
+  for (const sc of ['XyZ-987', 'NoPic01', 'Unknown1']) assert.strictEqual((await app.request(`https://d/api/postpic/${sc}`, h)).status, 404, sc);
+  assert.deepStrictEqual(asked, [CDN]);
+  assert.strictEqual((await mkApp(async () => new Response('<html>', { headers: { 'content-type': 'text/html' } })).request('https://d/api/postpic/AbC_123', h)).status, 404);
+  assert.strictEqual((await mkApp(async () => { throw new Error('net'); }).request('https://d/api/postpic/AbC_123', h)).status, 404);
+});
+
+test('post videos (Edgar 2026-12-10): postList says which posts have a CDN video; /api/postvideo streams it (Range passed on, no referrer)', async () => {
+  const tabs = baseTabs();
+  const MP4 = 'https://scontent.cdninstagram.com/v/fake.mp4';
+  tabs.Posts = [HEAD.slice(), row({ post_id: '1', shortcode: 'AbC_123', posted_at: '2026-12-01 09:00', media_type: 'VIDEO', video: MP4 }),
+    row({ post_id: '2', shortcode: 'XyZ-987', posted_at: '2026-12-02 08:00', media_type: 'VIDEO', video: 'https://evil.example/x.mp4' })];
+  assert.deepStrictEqual(postList(tabs.Posts).map((p) => [p.shortcode, p.video]), [['XyZ-987', false], ['AbC_123', true]]);
+  const asked: [string, string | null][] = [];
+  const app = createApp({ sheets: fakeSheets(tabs), secrets: { GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 'c', SESSION_SECRET: SECRET }, now: () => NOW,
+    fetcher: async (u: string, init?: RequestInit) => { asked.push([u, new Headers(init?.headers).get('range')]); return new Response('vid', { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-2/99', 'accept-ranges': 'bytes' } }); } });
+  assert.strictEqual((await app.request('https://d/api/postvideo/AbC_123')).status, 401, 'needs a session');
+  const h = { headers: { cookie: await cookie('owner@example.com'), range: 'bytes=0-' } };
+  const ok = await app.request('https://d/api/postvideo/AbC_123', h);
+  assert.strictEqual(ok.status, 206);
+  assert.strictEqual(ok.headers.get('content-range'), 'bytes 0-2/99');
+  assert.strictEqual(ok.headers.get('content-type'), 'video/mp4');
+  assert.deepStrictEqual(asked, [[MP4, 'bytes=0-']]);
+  assert.strictEqual((await app.request('https://d/api/postvideo/XyZ-987', h)).status, 404);
 });

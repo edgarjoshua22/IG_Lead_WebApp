@@ -4,15 +4,100 @@
 // forever; it scrolls. Swipe down steps back to half way, then closes. ✕, a tap outside and Escape also close.
 // Drags use pointer events (touch and mouse); a drag starts after 8 px so taps on buttons still work.
 import { igLink } from '../iglink';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { load as loadCached, peek, isStale, leadPath, type Lead } from '../api.ts';
-import { Avatar, Group, Icon, Pill, Row, Sheet, SheetButton, niceDate, useToast, MiniLoader } from '../ui.tsx';
+import { load as loadCached, peek, isStale, leadPath, type Lead, type PostCard, type Template } from '../api.ts';
+import { Carousel, Thumb, titleOf } from './Content.tsx';
+import { copyText } from './Templates.tsx';
+import { Avatar, picSrc, Group, Icon, Pill, Row, Sheet, SheetButton, niceDate, trapTab, useToast, useWide, MiniLoader } from '../ui.tsx';
 import { JOURNEY, dueState, journey, stageLabel } from '../stage.ts';
 import { ExcludeAlert, NoSheet, OutcomeSheet, act, useAct } from './Actions.tsx';
 import { typedNotes, noteLabel } from '../notes.ts';
 
 type Saved = { label: string; gone: 'list' | 'outcome' | 'all' };
+
+// A Post Engager's post and its Killshot (Edgar 2026-12-09), read live from the Content tab's own lists, so an edit
+// there shows here at once. NAME in the messages becomes her first name. Only her latest post; count = posts engaged.
+// One outbound message, ready to edit (Edgar 2026-12-10). The send icon copies it and opens her chat in Instagram,
+// where it is pasted and sent: Meta's API cannot start a chat and a bot send risks the account, so a person sends it.
+// Edits stay on this card; the template itself changes only on the Content tab.
+export const chatUrl = (handle: string) => `https://ig.me/m/${encodeURIComponent(handle)}`;
+function SendBox({ text, handle, n, of }: { text: string; handle: string; n: number; of: number }) {
+  const [v, setV] = useState(text);
+  const toast = useToast();
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setV(text), [text]); // a template edited on Content shows here
+  // The box grows and shrinks with the text, so the whole message always shows (Edgar 2026-12-10).
+  useLayoutEffect(() => {
+    const el = box.current; if (!el) return;
+    const fit = () => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el); // a narrower screen or a font load rewraps it
+    return () => ro.disconnect();
+  }, [v]);
+  return (
+    <div className="px-4 py-3">
+      {of > 1 && <label htmlFor={`msg-${n}`} className="block text-[13px] text-muted mb-1">Message {n} of {of}</label>}
+      <div className="flex items-end gap-2">
+        <textarea ref={box} id={`msg-${n}`} aria-label={of > 1 ? undefined : 'Message'} value={v} onChange={(e) => setV(e.target.value)} rows={1}
+          className="note-box flex-1 min-w-0 resize-none overflow-hidden bg-brand-soft rounded-[18px] rounded-bl-[6px] px-3.5 py-2 text-[16px] leading-[21px] border border-transparent focus:border-ink" />
+        <a href={chatUrl(handle)} target="_blank" rel="noopener noreferrer" aria-label={`Copy message ${n} and open the chat`}
+          onClick={() => { void copyText(v).then((ok) => toast(ok ? 'Copied: paste it in the chat' : 'Could not copy: press and hold the text instead', ok ? 'ok' : 'bad')); }}
+          className="shrink-0 w-11 h-11 rounded-full bg-brand text-ink grid place-items-center pressable">
+          <Icon name="send" className="w-5 h-5" />
+        </a>
+      </div>
+    </div>
+  );
+}
+const fill = (m: string, first: string) => (first ? m.replace(/\bNAME\b/g, first) : m);
+function Messages({ t, handle, first }: { t: Template; handle: string; first: string }) {
+  return <div className="divide-y divide-line">{t.messages.map((m, i) => <SendBox key={i} text={fill(m, first)} handle={handle} n={i + 1} of={t.messages.length} />)}</div>;
+}
+
+// A New follower's Welcome DM, ready to send.
+function WelcomeSend({ handle, first }: { handle: string; first: string }) {
+  const [tpl, setTpl] = useState(() => peek<{ templates: Template[] }>('/api/templates')?.templates);
+  useEffect(() => { loadCached<{ templates: Template[] }>('/api/templates').then((x) => setTpl(x.templates)).catch(() => {}); }, []);
+  if (!tpl) return <MiniLoader className="py-6" />;
+  const w = tpl.find((t) => t.kind === 'welcome' && t.messages.length);
+  return <Group header="Welcome DM">{w ? <Messages t={w} handle={handle} first={first} /> : <p className="px-4 py-3 text-[15px] text-muted">No Welcome DM template yet.</p>}</Group>;
+}
+
+function EngagedPost({ shortcode, handle, first, count }: { shortcode: string; handle: string; first: string; count: number }) {
+  const [posts, setPosts] = useState(() => peek<{ posts: PostCard[] }>('/api/posts')?.posts);
+  const [tpl, setTpl] = useState(() => peek<{ templates: Template[] }>('/api/templates')?.templates);
+  useEffect(() => {
+    loadCached<{ posts: PostCard[] }>('/api/posts').then((x) => setPosts(x.posts)).catch(() => {});
+    loadCached<{ templates: Template[] }>('/api/templates').then((x) => setTpl(x.templates)).catch(() => {});
+  }, []);
+  const p = posts?.find((x) => x.shortcode === shortcode);
+  const ks = p ? (tpl || []).filter((t) => t.kind === 'killshot' && t.post_id === p.post_id) : []; // several per post (Edgar 2026-12-10)
+  if (!posts || !tpl) return <MiniLoader className="py-6" />;
+  const killshot = (
+    <div className="bg-white pb-12">
+      {ks.length ? ks.map((k) => (
+        <div key={k.template_id}>
+          <p className="px-4 pt-3.5 pb-1 text-[14px] font-semibold truncate">{`Killshot · ${k.template_id}`}</p>
+          {k.messages.length ? <Messages t={k} handle={handle} first={first} /> : <p className="px-4 py-3 text-[15px] text-muted">No messages in this Killshot yet.</p>}
+        </div>
+      )) : (
+        <>
+          <p className="px-4 pt-3.5 pb-1 text-[14px] font-semibold">Killshot</p>
+          <p className="px-4 py-3 text-[15px] text-muted">No Killshot for this post yet: choose one on the Content tab.</p>
+        </>
+      )}
+      {count > 0 && <p className="px-4 pt-2 text-[15px] font-semibold">Post Engagements: {count}</p>}
+    </div>
+  );
+  // Swipe the picture left for the Killshot (Edgar 2026-12-10). No picture (post not in the list): the Killshot alone.
+  return p ? (
+    <Group header="The post she engaged with">
+      <Carousel start={0} labels={['Post', 'Killshot']} slides={[<Thumb p={p} />, killshot]} />
+      <p className="px-4 py-2.5 text-[14px] truncate">{titleOf(p)}</p>
+    </Group>
+  ) : <Group>{killshot}</Group>;
+}
 
 // Where she is on the way from first message to client: six segments, filled up to her step (UI 2026-12-05).
 function Journey({ stage }: { stage: string }) {
@@ -78,16 +163,24 @@ export function LeadCard({ handle, context, onClose, onSaved }: { handle: string
     return () => ro.disconnect();
   }, []);
   useEffect(() => { if (!full && scroller.current) scroller.current.scrollTop = 0; }, [full]);
+  // A Post Engager's card opens whole: the post and the Killshot to copy are the point of it.
+  const engaged = !!l?.prospect?.shortcode;
+  useEffect(() => { if (engaged) setFull(true); }, [engaged]);
+  // PC (spec 2026-12-10 §5): a panel on the right with the whole card, no drag; the list stays in view.
+  const wide = useWide();
+  useEffect(() => { if (wide) setFull(true); }, [wide]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sheet) dismiss(); };
+    // With an action sheet open, the sheet owns Escape and Tab.
+    const onKey = (e: KeyboardEvent) => { if (sheet) return; if (e.key === 'Escape') dismiss(); else trapTab(e, card.current); };
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
   }, [sheet]);
   useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null; // focus goes back to the row that opened the card
     const t = window.setTimeout(() => card.current?.focus({ preventScroll: true }), 30);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); prev?.focus?.({ preventScroll: true }); };
   }, []);
 
   // A saved tap that takes the person off a list closes the card; the parent drops the row and shows the toast.
@@ -116,7 +209,7 @@ export function LeadCard({ handle, context, onClose, onSaved }: { handle: string
 
   // Half way, a drag anywhere on the card moves it; full, only the top part does (the rest scrolls).
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.pointerType === 'mouse' && e.button !== 0) || sheet || closing.current) return;
+    if (wide || (e.pointerType === 'mouse' && e.button !== 0) || sheet || closing.current) return;
     if (full && !top.current?.contains(e.target as Node)) return;
     ptr.current = { id: e.pointerId, y: e.clientY, dragging: false };
   };
@@ -148,14 +241,14 @@ export function LeadCard({ handle, context, onClose, onSaved }: { handle: string
   // Drawn straight into <body>: a sliding page (a transformed ancestor) can never pin the card off-screen.
   return createPortal(
     <div className="fixed inset-0 z-40">
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-md sheet-motion" style={{ opacity: shown ? 1 : 0 }} onClick={dismiss} aria-hidden="true" />
+      <div className="absolute inset-0 bg-black/25 backdrop-blur-md lg:bg-black/10 lg:backdrop-blur-none sheet-motion" style={{ opacity: shown ? 1 : 0 }} onClick={dismiss} aria-hidden="true" />
       <div ref={card} role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}
-        className={`outline-none absolute inset-x-0 bottom-0 mx-auto max-w-lg h-[92dvh] flex flex-col bg-page rounded-t-[16px] shadow-2xl ${moving ? 'select-none' : 'sheet-motion'} ${full ? '' : 'select-none'}`}
-        style={{ transform: shown && cardH ? `translateY(${y}px)` : 'translateY(100%)', touchAction: full ? 'auto' : 'none' }}
+        className={`outline-none absolute inset-x-0 bottom-0 mx-auto max-w-lg h-[92dvh] lg:inset-x-auto lg:right-0 lg:top-0 lg:w-[480px] lg:max-w-none lg:h-full lg:rounded-t-none lg:rounded-l-[20px] flex flex-col bg-page rounded-t-[16px] shadow-2xl ${moving ? 'select-none' : 'sheet-motion'} ${full ? '' : 'select-none'}`}
+        style={{ transform: wide ? (shown ? 'none' : 'translateX(100%)') : shown && cardH ? `translateY(${y}px)` : 'translateY(100%)', touchAction: full ? 'auto' : 'none' }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onClickCapture={onClickCapture}>
         <div ref={top} className="shrink-0 px-4 select-none" style={{ touchAction: 'none' }}>
           <button type="button" onClick={() => setFull(!full)} aria-expanded={full} aria-label={full ? 'Show less' : 'Show the whole card'}
-            className="flex mx-auto w-24 h-6 mt-1 items-center justify-center rounded-full cursor-grab outline-none focus-visible:ring-2 focus-visible:ring-ink">
+            className="flex lg:invisible mx-auto w-24 h-6 mt-1 items-center justify-center rounded-full cursor-grab outline-none focus-visible:ring-2 focus-visible:ring-ink">
             <span className="block mx-auto w-10 h-1.5 rounded-full bg-brand-gray" aria-hidden="true" />
           </button>
           {/* A plain X in the card's top-right corner, on the card's own colour (Edgar 2026-12-05). */}
@@ -163,11 +256,14 @@ export function LeadCard({ handle, context, onClose, onSaved }: { handle: string
             <Icon name="x" className="w-6 h-6" />
           </button>
           <div className="flex items-center gap-3 mt-2 pr-8">
-            <Avatar name={name} size={56} />
+            <Avatar name={name} size={56} src={l?.prospect?.pic ? picSrc(handle) : undefined} />
             <div className="min-w-0 flex-1">
-              <h2 className="text-[20px] font-bold leading-6 truncate">{name}</h2>
+              {/* The label sits to the right of the name (Edgar 2026-12-10). */}
+              <div className="flex items-center gap-2">
+                <h2 className="text-[20px] font-bold leading-6 truncate min-w-0">{name}</h2>
+                {(l?.stage || context) && <span className="shrink-0 flex"><Pill tone={l && journey(l.stage).tag ? 'gray' : 'yellow'}>{l?.stage ? stageLabel(l.stage) : context}</Pill></span>}
+              </div>
               <p className="text-[15px] text-muted truncate">@{handle}</p>
-              {(l?.stage || context) && <div className="mt-1 flex"><Pill tone={l && journey(l.stage).tag ? 'gray' : 'yellow'}>{l?.stage ? stageLabel(l.stage) : context}</Pill></div>}
             </div>
           </div>
         </div>
@@ -222,6 +318,8 @@ export function LeadCard({ handle, context, onClose, onSaved }: { handle: string
           </div>
           {l && (
             <>
+              {l.prospect?.shortcode && <EngagedPost shortcode={l.prospect.shortcode} handle={l.handle} first={l.first} count={l.prospect.posts || 0} />}
+              {l.prospect && l.sections.includes('followers') && <WelcomeSend handle={l.handle} first={l.first} />}
               {l.excerpt.length > 0 && (
                 <Group header="Last messages">
                   <div className="px-3 py-3 flex flex-col gap-2">

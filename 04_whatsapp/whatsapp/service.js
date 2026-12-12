@@ -11,6 +11,7 @@
 //   - sends are at least 10 s apart; ticks never overlap;
 //   - numbers appear only in memory: logs, errors and state.json carry at most '…' + the last 3 digits.
 const fs = require('node:fs');
+const { renameSync } = require('../../_shared/lib/rename.js');
 const cp = require('node:child_process');
 const path = require('node:path');
 const core = require('../../01_capture/instagram/reader/core.js');
@@ -496,11 +497,18 @@ function createService({ client, wa, clock = Date.now, store = { save() {} }, to
       const rows = await io.loadOutbox(client);
       const c = counts(rows, now);
       await tabs.log(client, 'wa', 'heartbeat', `state=${stateLabel(config)} sent_today=${c.sent} self_today=${c.self}`, { now: new Date(now) });
+      // Who watches the watcher (2026-12-13): the Sheet's alertCheck stamps Config every 5 min; silence = no alerts.
+      if (alertsStopped(config, now)) await tryNotice('alertsStopped', {}, makeCtx(rows, now));
       save(config, rows, now);
     } catch (e) { say('heartbeat failed: ' + errText(e)); }
   }
 
   return { tick, startup, heartbeat };
+}
+
+// Pure. Alerts are on, alertCheck has stamped at least once, and the stamp is over 30 min old.
+function alertsStopped(config, now) {
+  return !!(config && config.alerts_enabled && config.alert_checked_at > 0 && now - config.alert_checked_at > 30 * 60000);
 }
 
 // ---- process wiring (not exercised by tests) ----
@@ -519,7 +527,7 @@ function createFileStore(dir, sheet = 'test') {
       fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, name);
       fs.writeFileSync(f + '.tmp', JSON.stringify(obj, null, 2));
-      fs.renameSync(f + '.tmp', f);
+      renameSync(f + '.tmp', f);
     },
   };
 }
@@ -584,12 +592,23 @@ function acquireLock(dir) {
   throw new Error('could not take the service lock');
 }
 
+// A restart right after a crash finds the dying process still holding the lock (2026-12-12: the retry 20 s after a
+// fatal exit gave up while the old pid was closing its browser). Wait up to waitMs for it to exit.
+async function acquireLockWaiting(dir, { waitMs = 90000, stepMs = 2000, take = acquireLock } = {}) {
+  for (const end = Date.now() + waitMs; ;) {
+    try { return take(dir); } catch (e) {
+      if (!/another WhatsApp service is running/.test(String(e && e.message)) || Date.now() >= end) throw e;
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+  }
+}
+
 async function main(argv) {
   const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const which = arg('--sheet') || 'test';
   const toSelf = argv.includes('--to-self');
   const paths = require('../../_shared/lib/paths.js');
-  const release = acquireLock(paths.WHATSAPP);
+  const release = await acquireLockWaiting(paths.WHATSAPP);
   const logFile = path.join(paths.WHATSAPP, 'service.log');
   const log = (line) => {
     const l = `${dublinStamp(new Date())} ${line}`;
@@ -614,7 +633,7 @@ async function main(argv) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   const run = () => svc.tick();
-  timers.push(setInterval(run, MIN), setInterval(() => svc.heartbeat(), 15 * MIN));
+  timers.push(setInterval(run, MIN), setInterval(() => svc.heartbeat(), 5 * MIN)); // alertCheck calls 10 min of silence an outage
   await run();
   await svc.heartbeat();
 }
@@ -637,4 +656,4 @@ if (require.main === module) {
   runGuarded(() => main(process.argv.slice(2)));
 }
 
-module.exports = { runGuarded, createService, scrub, createFileStore, acquireLock, createChildSpawner, TEST_PREFIX };
+module.exports = { alertsStopped, runGuarded, createService, scrub, createFileStore, acquireLock, acquireLockWaiting, createChildSpawner, TEST_PREFIX };

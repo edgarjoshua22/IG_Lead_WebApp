@@ -74,8 +74,8 @@ test('ALLOWED equals the local probe output when present', (t) => {
 
 test('NEW_TABS and CONFIG_KEYS shapes', () => {
   assert.deepStrictEqual(Object.keys(schema.NEW_TABS), ['Posts', 'Templates', 'Sends', 'Actions', 'DailyCounts', 'Weekly', 'Users', 'SystemLog', 'PriorityList', 'Outbox', 'LeadState', 'Following', 'TodayList', 'PostStats', 'MatchReview', 'Prospects']);
-  assert.strictEqual(schema.NEW_TABS.Posts.length, 17);
-  assert.strictEqual(schema.CONFIG_KEYS.length, 21); // + refresh_outbounds_requested (2026-12-09)
+  assert.strictEqual(schema.NEW_TABS.Posts.length, 19);
+  assert.strictEqual(schema.CONFIG_KEYS.length, 24); // + alert_checked_at (2026-12-13), + refresh_outbounds_requested (2026-12-09), reader_mode, reader_read (2026-12-11)
   assert.deepStrictEqual(schema.CONFIG_KEYS.find((k) => k[0] === 'api_reader'), ['api_reader', 'off', 'Phase 8 Meta API reader: off | trial | live']);
   for (const k of schema.CONFIG_KEYS) assert.strictEqual(k.length, 3);
 });

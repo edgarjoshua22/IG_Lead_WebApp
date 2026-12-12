@@ -5,6 +5,7 @@
 // (the same graph queue and breaker as every other call) and posts the name back, so the dashboard takes that person
 // off New followers / Post Engagers at once. Any new event also asks the DM poll to run now (onEvents).
 const fs = require('node:fs');
+const { renameSync } = require('../../../_shared/lib/rename.js');
 const path = require('node:path');
 const { MetaRefused } = require('./graph.js');
 
@@ -21,7 +22,7 @@ const load = (file) => {
 const save = (file, s) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file + '.tmp', JSON.stringify(s));
-  fs.renameSync(file + '.tmp', file);
+  renameSync(file + '.tmp', file);
 };
 
 // The username of an app-scoped id from her conversation with that person: '' when Meta lists none yet, null when Meta
@@ -45,7 +46,7 @@ async function usernameOf({ graph, igId, igsid }) {
 
 function createHookBridge({ url, token, graph, stateFile, fetch = globalThis.fetch, onEvents = () => {}, clock = Date.now }) {
   const call = async (p, init = {}) => {
-    const res = await fetch(url + p, { ...init, headers: { 'x-hook-token': token, 'content-type': 'application/json' } });
+    const res = await fetch(url + p, { ...init, signal: AbortSignal.timeout(20000), headers: { 'x-hook-token': token, 'content-type': 'application/json' } });
     if (!res.ok) throw new Error(`hook ${p.split('?')[0]} ${res.status}`);
     return res.json();
   };

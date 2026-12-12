@@ -16,6 +16,8 @@ const ALARM = 'crm-reader-tick';
 const ACTIONS = ['reload', 'scroll', 'open', 'followers', 'likers', 'escroll'];
 // Phase 9: followers / likers list targets (a username, a post shortcode).
 const USER_RX = /^[a-z0-9._]{1,30}$/;
+// a profile picture: a signed Instagram CDN link, nothing else
+const PIC_RX = /^https:\/\/[a-z0-9.-]+\.(cdninstagram\.com|fbcdn\.net)\//;
 const SHORTCODE_RX = /^[A-Za-z0-9_-]{5,40}$/;
 const PENDING_STALE_MS = 5 * 60000; // an action with no result after this is given up on
 const ERROR_EVERY_MS = 3600000; // the same error event at most once an hour
@@ -24,6 +26,15 @@ const VIS_REPOST_MS = 10 * 60000; // a wait this short is finished with setTimeo
 const DEFAULT_WAIT_MS = 30000;
 const MAX_WAIT_MS = 3600000;
 const FBID_RX = /^\d{5,25}$/;
+// Self-recovery (Edgar 2026-12-11): an Instagram page that has not answered for DEAD_MS (its scripts orphaned by an
+// extension reload, or the tab frozen) is reloaded, once the service grants it (POST /recover: budget, breakers,
+// pause, window, at most every 15 min). Never on a login / challenge page: that is a breaker, not a dead page.
+const DEAD_MS = 3 * 60000;
+const TAB_REPLY_MS = 10000; // a frozen renderer can leave sendMessage hanging
+const BLOCKED_RX = /^https:\/\/www\.instagram\.com\/(accounts|challenge|suspended|login)\b/;
+// While waiting out a long plan, the SW pings the service this often: no false stall (15 min of silence), and a
+// `wake` answer (a Read now or reload-ext waiting) ends the wait at once (2026-12-11).
+const PING_MS = 60000;
 
 const store = chrome.storage.local;
 const getOne = async (k) => (await store.get(k))[k];
@@ -80,7 +91,20 @@ async function findTab() {
 }
 
 async function toTab(tabId, msg) {
-  try { return await chrome.tabs.sendMessage(tabId, msg); } catch (e) { return null; }
+  let timer = null;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), TAB_REPLY_MS); });
+  try { return await Promise.race([chrome.tabs.sendMessage(tabId, msg), late]); } catch (e) { return null; } finally { clearTimeout(timer); }
+}
+
+async function pageDead(tab, deadSince, now) {
+  if (tab.status && tab.status !== 'complete') return; // still loading
+  if (!deadSince) return store.set({ deadSince: now });
+  if (now - deadSince < DEAD_MS) return;
+  if (typeof tab.url === 'string' && BLOCKED_RX.test(tab.url)) return errorOnce('ig-blocked', 'instagram page not answering on a login/challenge page; not reloaded');
+  const res = await api('POST', '/recover', {});
+  if (!res.ok || !res.data || res.data.action !== 'recover') return;
+  await store.set({ deadSince: now });
+  try { await chrome.tabs.reload(tab.id); } catch (e) { /* tab gone: the next tick finds no tab */ }
 }
 
 let shortTimer = null;
@@ -92,12 +116,16 @@ function scheduleShort(ms) {
 async function runTick() {
   if (!(await getOne('readerToken'))) return;
   const now = Date.now();
-  const { nextAt, pending } = await store.get(['nextAt', 'pending']);
+  const { nextAt, pending, deadSince, lastPingAt } = await store.get(['nextAt', 'pending', 'deadSince', 'lastPingAt']);
   if (pending && now - pending.at < PENDING_STALE_MS) return;
   if (pending) await store.set({ pending: null });
   if (nextAt && now < nextAt) {
-    if (nextAt - now <= SHORT_WAIT_MS) scheduleShort(nextAt - now);
-    return;
+    if (nextAt - now <= SHORT_WAIT_MS) { scheduleShort(nextAt - now); return; }
+    if (now - lastPingAt < PING_MS) return;
+    const ping = await api('POST', '/health', {});
+    if (ping.ok) await store.set({ lastPingAt: now });
+    if (!(ping.ok && ping.data && ping.data.wake === true)) return;
+    await store.set({ nextAt: null });
   }
   const tab = await findTab();
   // No IG tab is only a problem while the reader should be reading: inside the window, at most once an hour.
@@ -105,7 +133,8 @@ async function runTick() {
   // A minimized tab must not be discarded by Memory Saver: the reader works with Chrome minimized (2026-12-06).
   if (tab.autoDiscardable !== false) { try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch (e) { /* older Chrome */ } }
   const status = await toTab(tab.id, { kind: 'status' });
-  if (!status || typeof status.visible !== 'boolean') return; // page still loading; next alarm
+  if (!status || typeof status.visible !== 'boolean') return pageDead(tab, deadSince, now);
+  if (deadSince) await store.set({ deadSince: null });
   await reportVis(status.visible);
   // Breaker stamps in today's / yesterday's igt2 records, whoever tripped them. The service records each once.
   const trips = Array.isArray(status.trips) ? status.trips.filter((x) => x && typeof x === 'object').slice(0, 4) : [];
@@ -117,10 +146,13 @@ async function runTick() {
   const res = await api('POST', '/plan', shared);
   if (!res.ok || !res.data || typeof res.data !== 'object') return; // any non-2xx: wait, retry next alarm
   const plan = res.data;
+  await store.set({ lastPingAt: Date.now() });
+  if (plan.reloadExt === true) return chrome.runtime.reload(); // ctl.js reload-ext: reread this extension from disk
   if (Number.isInteger(plan.ceiling) && plan.ceiling > 0) await toTab(tab.id, { kind: 'ceiling', value: plan.ceiling });
   const waitMs = clampWait(plan.waitMs);
-  // Belt and braces: never act outside the Dublin active window, whatever the plan says.
-  if (ACTIONS.includes(plan.action) && self.ReaderCore.inActiveWindow(Date.now())) {
+  // Belt and braces: never act outside the Dublin active window unless the service says the dashboard switch is On
+  // (plan.force, Edgar 2026-12-11).
+  if (ACTIONS.includes(plan.action) && (self.ReaderCore.inActiveWindow(Date.now()) || plan.force === true)) {
     if (plan.action === 'open' && !FBID_RX.test(String(plan.threadId))) return errorOnce('bad-plan', 'plan open without a valid threadId');
     const target = typeof plan.target === 'string' ? plan.target : '';
     if (plan.action === 'followers' && !USER_RX.test(target)) return errorOnce('bad-plan', 'plan followers without a valid target');
@@ -183,6 +215,7 @@ function validPeople(p) {
     const o = { username: u.username, full_name: typeof u.full_name === 'string' ? u.full_name.slice(0, 60) : '' };
     if (typeof u.follows === 'boolean') o.follows = u.follows;
     if (Number.isFinite(u.followed_at)) o.followed_at = u.followed_at;
+    if (typeof u.pic === 'string' && u.pic.length <= 1000 && PIC_RX.test(u.pic)) o.pic = u.pic;
     users.push(o);
   }
   const out = { list: p.list, source: p.source, users };

@@ -17,14 +17,30 @@ const lists = (rows) => rows.filter((r) => r.section !== 'sent');
 const send = (handle, kind, sent_at, match = 'full') => ({ handle, kind, sent_at, match, template_id: kind === 'welcome' ? 'W1' : 'K1' });
 
 test('header and caps are exported', () => {
-  assert.deepStrictEqual(PROSPECTS_HEADER, ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at']);
+  assert.deepStrictEqual(PROSPECTS_HEADER, ['section', 'handle', 'first', 'display_name', 'action', 'from', 'reason', 'at', 'shortcode', 'posts', 'pic']);
   assert.strictEqual(MAX_FOLLOWERS, 100);
   assert.strictEqual(MAX_ENGAGERS, 150);
 });
 
 test('non-follower liker -> engagers killshot, reason liked "<title>"', () => {
   const rows = buildProspects(base({ likers: [liker('fake_a')] }));
-  assert.deepStrictEqual(rows, [{ section: 'engagers', handle: 'fake_a', first: 'Fake', display_name: 'Fake Person', action: 'killshot', from: '', reason: 'liked "Protein swaps"', at: '2026-12-10 10:00' }]);
+  assert.deepStrictEqual(rows, [{ section: 'engagers', handle: 'fake_a', first: 'Fake', display_name: 'Fake Person', action: 'killshot', from: '', reason: 'liked "Protein swaps"', at: '2026-12-10 10:00', shortcode: 'DxA', posts: 1, pic: '' }]);
+});
+
+test('an engager row carries the latest post engaged with and how many posts; a follower row has neither', () => {
+  const more = [...posts, { post_id: '3', shortcode: 'DxC', posted_at: '2026-12-09 19:00', title: 'Leg day', commenters: [] }];
+  const rows = buildProspects(base({ posts: more, likers: [liker('fake_a'), liker('fake_a', { shortcode: 'DxC', first_seen: NOW - H })],
+    newFollowers: [{ username: 'fake_f', full_name: 'Fake F', first_seen: NOW - H }] }));
+  const e = rows.find((r) => r.handle === 'fake_a');
+  assert.deepStrictEqual([e.shortcode, e.posts], ['DxC', 2]);
+  const f = rows.find((r) => r.handle === 'fake_f');
+  assert.deepStrictEqual([f.shortcode, f.posts], ['', '']);
+});
+
+test('a row carries the profile picture link the reader saw, for engagers and followers alike', () => {
+  const PIC = 'https://scontent-fake.cdninstagram.com/v/a.jpg';
+  const rows = buildProspects(base({ likers: [liker('fake_a', { pic: PIC })], newFollowers: [{ username: 'fake_f', full_name: 'Fake F', first_seen: NOW - H, pic: PIC }] }));
+  assert.deepStrictEqual(rows.map((r) => [r.handle, r.pic]), [['fake_f', PIC], ['fake_a', PIC]]);
 });
 
 test('a commenter on a recent post is an engager; liked + commented on one post reads as one part', () => {
@@ -151,4 +167,16 @@ test('welcomed swipe (dashboard): off New followers for good; liking a post late
   assert.strictEqual(k.section, 'engagers');
   assert.strictEqual(k.from, '2026-12-13', 'a Killshot 3 days after the swipe');
   assert.ok(!buildProspects(base({ newFollowers: nf, welcomed })).some((r) => r.section === 'sent'), 'never counted as sent');
+});
+
+test('byPost (Edgar 2026-12-11): per post, the Post Engagers listed now; not the followers, the excluded or the Killshot-sent', () => {
+  const rows = buildProspects(base({
+    likers: [liker('fake_a'), liker('fake_b'), liker('fake_c'), liker('fake_d'), liker('fake_e', { follows: true })],
+    posts: [{ ...posts[0], commenters: [{ username: 'fake_a', ts: NOW - H }] }, { post_id: '3', shortcode: 'DxC', posted_at: '2026-12-09 19:00', title: 'Other', commenters: [{ username: 'fake_a', ts: NOW - H }] }],
+    sends: [send('fake_b', 'killshot', '2026-12-09 10:00')],
+    isExcluded: (h) => ({ excluded: h === 'fake_c', reason: '' }),
+    lastOutAt: (h) => (h === 'fake_d' ? NOW - 3 * DAY : null),
+  }));
+  assert.deepStrictEqual(rows.byPost, { DxA: ['fake_a'], DxC: ['fake_a'] });
+  assert.ok(!Object.keys(rows).includes('byPost'), 'not a row');
 });

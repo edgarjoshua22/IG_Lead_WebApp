@@ -12,6 +12,7 @@
 // Never empties Following: an unreadable or empty list leaves the tab as it is (the dashboard then fails closed on
 // a missing tab, never on a silently emptied one).
 const fs = require('node:fs');
+const { renameSync } = require('../../_shared/lib/rename.js');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const S = require('./schema');
@@ -119,7 +120,7 @@ function readState(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')
 function writeState(file, st) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file + '.tmp', JSON.stringify(st));
-  fs.renameSync(file + '.tmp', file);
+  renameSync(file + '.tmp', file);
 }
 
 // deps: {client, readMessages(handle), followingPath, stateFile, loadTickets(), now, log(line)}.
@@ -187,19 +188,8 @@ async function syncLeadState({ client, readMessages: readRaw, followingPath, sta
   let postStatsRows = 0;
   let postStatsWritten = false;
   let io = null;
-  try {
-    io = loadPostInputs ? await loadPostInputs() : await defaultPostInputs(client);
-    const ps = postStats({ templates: io.templates, sends: io.sends, tickets, readMessages: cached, engagement: readEngagement(engagementPath), posts: io.posts || [] });
-    postStatsRows = ps.length;
-    const ph = hash(ps);
-    if (ph !== st.postStatsHash) {
-      await tabs.replaceAll(client, 'PostStats', ps);
-      st.postStatsHash = ph;
-      postStatsWritten = true;
-    }
-  } catch (e) {
-    log(`lead-state: PostStats not written (${String((e && e.message) || e).slice(0, 120)})`);
-  }
+  let ioErr = null;
+  try { io = loadPostInputs ? await loadPostInputs() : await defaultPostInputs(client); } catch (e) { ioErr = e; }
   // MatchReview (6b step 2b): the partial matches still waiting for Edgar's decision, with the matched messages from
   // data/matching/review.json and the newest dashboard tap. Written empty too, so decided items leave the page. A
   // failure (no tab yet, Sends unread) is logged and never stops the sync; the log line carries no message text.
@@ -222,6 +212,7 @@ async function syncLeadState({ client, readMessages: readRaw, followingPath, sta
   // with Sends read (no Sends = cannot tell who already had a Killshot). A failure is logged and never stops the sync.
   let prospectRows = 0;
   let prospectsWritten = false;
+  let postLeads = null;
   try {
     if (usable && io) {
       let posts = [];
@@ -239,16 +230,42 @@ async function syncLeadState({ client, readMessages: readRaw, followingPath, sta
         if (m) welcomed.set(h, dublinToUtc(m[1], +m[2] * 60 + +m[3]));
       }
       const pr = buildProspects({ posts, ...lists, sends: io.sends, welcomed, lastOutAt, isExcluded, now });
+      // Leads generated per post: everyone ever listed as a Post Engager for it, kept in the state file.
+      // shortcut: the ledger is never pruned (a few hundred handles a month); trim old posts if the state file grows.
+      postLeads = pr.byPost || {};
+      st.postLeads = st.postLeads || {};
+      for (const [sc, hs] of Object.entries(postLeads)) st.postLeads[sc] = [...new Set([...(st.postLeads[sc] || []), ...hs])];
       prospectRows = pr.filter((x) => x.section !== 'sent').length; // 'sent' rows feed the card, not the lists
       const prh = hash(pr);
       if (prh !== st.prospectsHash) {
-        await tabs.replaceAll(client, 'Prospects', pr);
+        try { await tabs.replaceAll(client, 'Prospects', pr); } catch (e) {
+          // Until provision adds the later shortcode / posts / pic columns, write the rows without the missing ones.
+          const cols = e.columns;
+          if (!(cols && cols.every((c) => ['shortcode', 'posts', 'pic'].includes(c)))) throw e;
+          await tabs.replaceAll(client, 'Prospects', pr.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !cols.includes(k)))));
+        }
         st.prospectsHash = prh;
         prospectsWritten = true;
       }
     }
   } catch (e) {
     log(`lead-state: Prospects not written (${String((e && e.message) || e).slice(0, 120)})`);
+  }
+  // PostStats (written after Prospects, Edgar 2026-12-11: its engaged / qualified are now each post's Leads generated
+  // and Available leads, from this sync's Post Engagers).
+  try {
+    if (!io) throw ioErr || new Error('Sends not read');
+    const engagement = postLeads ? leadsEngagement(io.templates, io.posts || [], st.postLeads || {}, postLeads) : readEngagement(engagementPath);
+    const ps = postStats({ templates: io.templates, sends: io.sends, tickets, readMessages: cached, engagement, posts: io.posts || [] });
+    postStatsRows = ps.length;
+    const ph = hash(ps);
+    if (ph !== st.postStatsHash) {
+      await tabs.replaceAll(client, 'PostStats', ps);
+      st.postStatsHash = ph;
+      postStatsWritten = true;
+    }
+  } catch (e) {
+    log(`lead-state: PostStats not written (${String((e && e.message) || e).slice(0, 120)})`);
   }
   writeState(stateFile, st);
   if (usable) {
@@ -285,8 +302,24 @@ function readReviewStore(file) {
 }
 
 // The post-engagement scan's per-template numbers ({template_id: {engaged, qualified, scanned_at}}); {} when absent.
+// Edgar 2026-12-11: per Killshot, its post's Leads generated (engaged: everyone ever listed as a Post Engager for the
+// post) and Available leads (qualified: listed now; a Killshot sent or a swipe takes them off). Keyed by template_id,
+// the shape readEngagement gives postStats.
+function leadsEngagement(templates, posts, ledger, now) {
+  const sc = new Map();
+  for (const p of posts || []) if (p && p.post_id) sc.set(String(p.post_id).trim(), String(p.shortcode || '').trim());
+  const out = {};
+  for (const t of templates || []) {
+    const k = String(t.post_id || '').trim();
+    const code = sc.get(k) || k;
+    if (!code || String(t.kind).toLowerCase() === 'welcome') continue;
+    out[t.template_id] = { engaged: (ledger[code] || []).length, qualified: (now[code] || []).length, scanned_at: '' }; // no stamp: the tab is rewritten only when a number moves
+  }
+  return out;
+}
+
 function readEngagement(file) {
   try { return JSON.parse(fs.readFileSync(file || path.join(paths.POST_ENGAGEMENT, 'post-stats.json'), 'utf8')) || {}; } catch (_) { return {}; }
 }
 
-module.exports = { buildLeadState, buildTodayList, syncLeadState, readActions, EXCERPT_MSGS, EXCERPT_CHARS };
+module.exports = { leadsEngagement, buildLeadState, buildTodayList, syncLeadState, readActions, EXCERPT_MSGS, EXCERPT_CHARS };

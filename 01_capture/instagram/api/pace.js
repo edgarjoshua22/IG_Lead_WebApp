@@ -5,6 +5,7 @@
 // no hourly cap; a pause when Meta's meter is nearly
 // full and a breaker for the rest of the Dublin day on a real refusal. One step only: the ramp never moves.
 const fs = require('node:fs');
+const { renameSync } = require('../../../_shared/lib/rename.js');
 const path = require('node:path');
 const { dublinParts } = require('../reader/core.js');
 
@@ -128,7 +129,7 @@ function saveState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state));
-  fs.renameSync(tmp, file);
+  renameSync(tmp, file);
 }
 
 // One line for the reader heartbeat / Health page: meta=<off|token|stopped|slow|ok> calls=<today> hour=<n>/<cap>

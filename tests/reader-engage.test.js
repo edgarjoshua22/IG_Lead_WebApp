@@ -68,7 +68,7 @@ test('likers stop at 200 per post; likers carry follows; posts older than 14 day
   assert.ok(!E.listsFor(st, NOW).likers.some((x) => x.shortcode === 'DxGone003'));
 });
 
-test('nextEngage order: followers every 2 h (2026-12-09; was 30 min), likers every 30 min (no escroll: Notifications shows them all), then newest unvisited post (Edgar 2026-12-06) ', () => {
+test('nextEngage order: followers every 30 min (Edgar 2026-12-10), likers every 30 min (no escroll: Notifications shows them all), then newest unvisited post (Edgar 2026-12-06) ', () => {
   const st = E.emptyState();
   assert.deepStrictEqual(E.nextEngage(st, posts, NOW), { action: 'followers', target: OWNER }, 'no baseline yet');
   followersVisit(st, NOW, u('fake_a'));
@@ -81,10 +81,7 @@ test('nextEngage order: followers every 2 h (2026-12-09; was 30 min), likers eve
   E.mergePeople(st, { list: 'likers', shortcode: 'DxOld0002', users: u('l2'), source: 'nav' }, NOW + 3 * MIN);
   assert.strictEqual(E.nextEngage(st, posts, NOW + 4 * MIN), null, 'all visited, followers not due, the 14+ day post never');
   assert.strictEqual(E.nextEngage(st, posts, NOW + 29 * MIN), null, 'followers not due before 30 min');
-  assert.deepStrictEqual(E.nextEngage(st, posts, NOW + 34 * MIN), { action: 'likers', target: 'DxNew0001' }, 'likers revisit after 30 min, followers not due yet');
-  for (const [sc, t] of [['DxNew0001', 34], ['DxOld0002', 35]]) { E.acted(st, 'likers', sc, NOW + t * MIN); E.mergePeople(st, { list: 'likers', shortcode: sc, users: u('l3'), source: 'nav' }, NOW + t * MIN); }
-  assert.strictEqual(E.nextEngage(st, posts, NOW + 50 * MIN), null, 'followers not due before 2 h');
-  assert.deepStrictEqual(E.nextEngage(st, posts, NOW + 121 * MIN), { action: 'followers', target: OWNER }, 'the 2 h backstop');
+  assert.deepStrictEqual(E.nextEngage(st, posts, NOW + 31 * MIN), { action: 'followers', target: OWNER }, 'the 30 min backstop');
 });
 
 test('a target that jams twice is skipped for the rest of the Dublin day, one warn; next day it is tried again', () => {
@@ -213,6 +210,39 @@ test('Follows pane rows (Edgar 2026-12-06): followed_at sets when they followed;
   assert.deepStrictEqual(E.listsFor(st, NOW + HOUR).newFollowers.map((x) => x.username), ['fake_known'], 'she followed back');
 });
 
+test('a profile picture: only an Instagram CDN https link is kept; the newest one reaches listsFor', () => {
+  const CDN = 'https://scontent-fake.cdninstagram.com/v/a.jpg';
+  const ok = E.validPeople({ list: 'likers', shortcode: 'DxNew0001', source: 'nav', users: [
+    { username: 'a_b', pic: CDN }, { username: 'c_d', pic: 'https://evil.example/x.jpg' }, { username: 'e_f', pic: 'http://x.cdninstagram.com/a' }, { username: 'g_h', pic: CDN + 'x'.repeat(1000) }] });
+  assert.deepStrictEqual(ok.users.map((x) => x.pic), [CDN, undefined, undefined, undefined]);
+  const st = E.emptyState();
+  E.mergePeople(st, { list: 'likers', shortcode: 'DxNew0001', users: [{ username: 'a_b', full_name: '', pic: CDN }] }, NOW);
+  E.mergePeople(st, { list: 'likers', shortcode: 'DxNew0001', users: [{ username: 'a_b', full_name: '', pic: CDN + '?new' }] }, NOW);
+  E.mergePeople(st, { list: 'followers', users: [{ username: 'n_f', full_name: '', followed_at: NOW - HOUR, pic: CDN }] }, NOW);
+  E.mergePeople(st, { list: 'followers', users: [{ username: 'n_f', full_name: '', followed_at: NOW - HOUR }] }, NOW);
+  const l = E.listsFor(st, NOW);
+  assert.strictEqual(l.likers.find((x) => x.username === 'a_b').pic, CDN + '?new');
+  assert.strictEqual(l.newFollowers.find((x) => x.username === 'n_f').pic, CDN, 'a row without a picture keeps the old one');
+});
+
+test('a followers open that jams is never given up for the day: one warn, then a retry every 30 min or at once on a follower-count rise', () => {
+  const st = E.emptyState();
+  st.followers.baselineAt = NOW - HOUR; st.followers.lastVisitAt = NOW - HOUR; st.followers.count = 100;
+  const warns = [];
+  for (const t of [0, 2, 40, 80]) {
+    assert.deepStrictEqual(E.nextEngage(st, [], NOW + t * MIN), { action: 'followers', target: OWNER }, `due at ${t} min`);
+    E.acted(st, 'followers', OWNER, NOW + t * MIN);
+    warns.push(E.checkJam(st, NOW + (t + 1) * MIN));
+  }
+  assert.deepStrictEqual(warns, [null, 'engage jam followers', null, null]);
+  assert.strictEqual(E.nextEngage(st, [], NOW + 90 * MIN), null, 'waits 30 min after a miss');
+  assert.strictEqual(E.followerCount(st, 101, NOW + 91 * MIN), true);
+  assert.deepStrictEqual(E.nextEngage(st, [], NOW + 91 * MIN), { action: 'followers', target: OWNER }, 'a new follower: tried at once');
+  E.acted(st, 'followers', OWNER, NOW + 91 * MIN);
+  E.mergePeople(st, { list: 'followers', users: [{ username: 'n_f', full_name: '', followed_at: NOW }] }, NOW + 91 * MIN);
+  assert.strictEqual(st.followers.retryAt, null);
+});
+
 test('validPeople keeps a numeric followed_at only', () => {
   const ok = E.validPeople({ list: 'followers', source: 'nav', users: [{ username: 'a_b', followed_at: NOW }, { username: 'c_d', followed_at: 'x' }] });
   assert.strictEqual(ok.users[0].followed_at, NOW);
@@ -258,4 +288,54 @@ test('the routine likers pass reads only the 5 newest posts', () => {
   }
   assert.strictEqual(seen.length, 5);
   assert.ok(!seen.includes('DxPost0006'), 'the 6th newest is left out');
+});
+
+test('a capture that lands before the action event is not a jam', () => {
+  const st = E.emptyState();
+  st.followers.baselineAt = NOW - HOUR; st.followers.lastVisitAt = NOW;
+  E.mergePeople(st, { list: 'likers', shortcode: 'DxNew0001', users: u('l1'), source: 'nav' }, NOW);
+  E.acted(st, 'likers', 'DxNew0001', NOW + 2000);
+  assert.strictEqual(E.checkJam(st, NOW + MIN), null);
+  assert.deepStrictEqual(st.jams, {});
+  // another post's capture does not count for this one
+  E.acted(st, 'likers', 'DxOld0002', NOW + 2 * MIN);
+  E.checkJam(st, NOW + 3 * MIN);
+  assert.deepStrictEqual(st.jams, { 'likers:DxOld0002': 1 });
+});
+
+test('forceRead (Edgar 2026-12-11, Health "Read now"): the asked list goes first, even read minutes ago or skipped; done once opened', () => {
+  const st = E.emptyState();
+  followersVisit(st, NOW - 5 * MIN, u('fake_a'));
+  st.visit = null;
+  st.skip.targets.push('DxOld0002');
+  assert.notDeepStrictEqual(E.nextEngage(st, posts, NOW), { action: 'likers', target: 'DxOld0002', forced: true });
+  E.forceRead(st, 'DxOld0002', NOW);
+  assert.deepStrictEqual(E.nextEngage(st, posts, NOW), { action: 'likers', target: 'DxOld0002', forced: true });
+  assert.ok(!st.skip.targets.includes('DxOld0002'), 'a jam earlier today no longer blocks it');
+  E.acted(st, 'likers', 'DxOld0002', NOW + MIN);
+  assert.strictEqual(st.force, null, 'opened: the request is done');
+  E.forceRead(st, OWNER, NOW + 2 * MIN);
+  st.visit = null;
+  assert.deepStrictEqual(E.nextEngage(st, posts, NOW + 2 * MIN), { action: 'followers', target: OWNER, forced: true });
+  assert.notDeepStrictEqual(E.nextEngage(st, posts, NOW + 40 * MIN), { action: 'followers', target: OWNER, forced: true }, 'a request not taken in 30 min lapses');
+});
+
+test('forceRun (Edgar 2026-12-11): asked -> reading when opened -> done with how many people; a failed open, an unanswered ask', () => {
+  const st = E.emptyState();
+  E.forceRead(st, 'DxNew0001', NOW, 1234);
+  assert.deepStrictEqual([st.forceRun.state, st.forceRun.req], ['asked', 1234]);
+  E.acted(st, 'likers', 'DxNew0001', NOW + MIN);
+  assert.strictEqual(st.forceRun.state, 'reading');
+  E.mergePeople(st, { list: 'likers', shortcode: 'DxOld0002', users: u('fake_x') }, NOW + MIN + 1000);
+  assert.strictEqual(st.forceRun.state, 'reading', 'another post\'s list is not it');
+  E.mergePeople(st, { list: 'likers', shortcode: 'DxNew0001', users: u('fake_a', 'fake_b') }, NOW + MIN + 2000);
+  assert.deepStrictEqual([st.forceRun.state, st.forceRun.n], ['done', 2]);
+  E.forceRead(st, 'DxOld0002', NOW + 5 * MIN, 99);
+  E.acted(st, 'likers', 'DxOld0002', NOW + 6 * MIN);
+  E.checkJam(st, NOW + 20 * MIN);
+  assert.strictEqual(st.forceRun.state, 'failed', 'opened but nothing came');
+  E.forceRead(st, E.FOLLOWERS_TARGET, NOW + 21 * MIN, 100);
+  st.visit = { kind: 'likers', target: 'DxNew0001', awaiting: true, at: NOW + 21 * MIN, scrolls: 0 };
+  E.nextEngage(st, posts, NOW + 60 * MIN);
+  assert.strictEqual(st.forceRun.state, 'lapsed');
 });

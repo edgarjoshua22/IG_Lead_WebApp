@@ -554,7 +554,16 @@ async function run(argv, { env = process.env, out = console.log, err = console.e
         });
       } else if (op.op === 'posts') {
         // Phase 8: one read of Posts, one write; null clears a metric Meta refused for that media type.
-        r = await tabs.upsertMany(client, 'Posts', 'post_id', op.rows.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v == null ? '' : v]))));
+        const rows = op.rows.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v == null ? '' : v])));
+        // thumb (2026-12-10) is a later column: a sheet not provisioned for it still takes the numbers (nothing is written
+        // before the header check, so the retry is safe).
+        // video (S, 2026-12-10) likewise: the missing later columns are dropped and the rest written.
+        try { r = await tabs.upsertMany(client, 'Posts', 'post_id', rows); }
+        catch (e) {
+          const later = ['thumb', 'video'];
+          if (!(e && Array.isArray(e.columns) && e.columns.length && e.columns.every((c) => later.includes(c)))) throw e;
+          r = await tabs.upsertMany(client, 'Posts', 'post_id', rows.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !e.columns.includes(k)))));
+        }
       } else if (op.op === 'weekly') {
         // One row per (week_start, section): a re-run for the same week replaces the text.
         const stamp = dublinStamp(now());

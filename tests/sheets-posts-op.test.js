@@ -66,3 +66,29 @@ test('posts op: dry-run prints one line and writes nothing', async () => {
   assert.ok(out.join('\n').includes('POSTS 1 rows'));
   assert.strictEqual(f.rows('Posts').length, 1);
 });
+
+// 2026-12-10: a posts op carries thumb; a sheet not yet provisioned with that column still takes the numbers.
+test('posts op: thumb is written when Posts has the column, and skipped (numbers still written) when it does not', async () => {
+  const f = mk();
+  const { code, err } = await go(f, { batch_id: 'batch-20261204-060000-posts', ops: [op([row({ thumb: 'https://scontent.cdninstagram.com/v/a.jpg' })])] }, ['--apply']);
+  assert.strictEqual(code, 0, err.join('\n'));
+  assert.strictEqual(f.rows('Posts')[1][C('thumb')], 'https://scontent.cdninstagram.com/v/a.jpg');
+  await go(f, { batch_id: 'batch-20261204-070000-posts', ops: [op([row({ video: 'https://scontent.cdninstagram.com/v/a.mp4' })])] }, ['--apply']);
+  assert.strictEqual(f.rows('Posts')[1][C('video')], 'https://scontent.cdninstagram.com/v/a.mp4');
+  const old = createFakeSheet({
+    Tickets: [S.TICKET_COLUMNS.slice()], Config: [['SETTING', 'VALUE', 'NOTES'], ['recompute_requested', false, 'x']], SystemLog: [S.NEW_TABS.SystemLog],
+    Posts: [S.NEW_TABS.Posts.slice(0, 17)],
+  });
+  // thumb only (the 2026-12-10 header): video is dropped, thumb still written
+  const mid = createFakeSheet({
+    Tickets: [S.TICKET_COLUMNS.slice()], Config: [['SETTING', 'VALUE', 'NOTES'], ['recompute_requested', false, 'x']], SystemLog: [S.NEW_TABS.SystemLog],
+    Posts: [S.NEW_TABS.Posts.slice(0, 18)],
+  });
+  const m = await go(mid, { batch_id: 'batch-20261204-060000-posts', ops: [op([row({ thumb: 'https://scontent.cdninstagram.com/v/a.jpg', video: 'https://scontent.cdninstagram.com/v/a.mp4' })])] }, ['--apply']);
+  assert.strictEqual(m.code, 0, m.err.join('\n'));
+  assert.strictEqual(mid.rows('Posts')[1][C('thumb')], 'https://scontent.cdninstagram.com/v/a.jpg');
+  const r = await go(old, { batch_id: 'batch-20261204-060000-posts', ops: [op([row({ thumb: 'https://scontent.cdninstagram.com/v/a.jpg' })])] }, ['--apply']);
+  assert.strictEqual(r.code, 0, r.err.join('\n'));
+  assert.strictEqual(old.rows('Posts')[1][S.NEW_TABS.Posts.indexOf('reach')], 3304);
+  assert.strictEqual(old.rows('Posts')[0].length, 17);
+});

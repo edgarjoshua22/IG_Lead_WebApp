@@ -4,10 +4,14 @@
  *   (Sheets-API writes do not fire onEdit, so apply.js raises this flag instead). Every run, here and
  *   from the 4-hourly recomputeAll, logs SystemLog job=recompute status=ok|warn|error; an error or an
  *   aborted write-back sets the flag back to TRUE so the request is retried, not lost.
- * alertCheck: every 15 min, dormant unless Config!alerts_enabled is TRUE.
+ * alertCheck: every 5 min, dormant unless Config!alerts_enabled is TRUE.
  */
 
 var ALERT_STALE_MS = 20 * 60 * 1000;
+// The WhatsApp service heartbeats every 5 min (2026-12-12), so its silence is an incident after 10.
+var ALERT_WA_STALE_MS = 10 * 60 * 1000;
+// One subject for every alert email, so Gmail keeps them in one thread (Edgar 2026-12-12).
+var ALERT_SUBJECT = 'CRM engine alerts';
 var ALERT_STATE_KEY = 'alertState';
 
 /** Row (1-indexed) of a Config setting in column A, or 0 if absent. Never a hardcoded row. */
@@ -163,7 +167,7 @@ function heartbeatStatus_(detail) {
  */
 function incidentCloses_(k, r, hb, rowDay, sinceDay) {
   var active = hb === 'active';
-  if (k === 'err:reader:trip') return r.job === 'reader' && r.status === 'ok' && rowDay > sinceDay;
+  if (k === 'err:reader:trip' || k.indexOf('jam:') === 0) return r.job === 'reader' && r.status === 'ok' && rowDay > sinceDay;
   if (k === 'err:reader:stall' || k === 'err:reader:ext' || k === 'hidden:reader') return active;
   if (k === 'err:reader:ingest') return hb !== null && /(?:^|\s)ingest=ok(?:\s|$)/.test(r.detail);
   if (k === 'err:reader') return r.job === 'reader' && (r.status === 'ok' || active);
@@ -195,6 +199,9 @@ function incidentCloses_(k, r, hb, rowDay, sinceDay) {
  *   stale:reader       newest job=reader heartbeat older than staleMs (only once a reader heartbeat exists).
  *   stale:wa           the same for the newest job=wa heartbeat; tracked apart from the reader's.
  *   err:wa             a job=wa error row (generic err:<job>); closes on a later job=wa ok row or a heartbeat with state=ready.
+ *   jam:reader:<kind>  a reader warn row "engage jam <kind>" (the likers / followers list failed twice: Instagram
+ *                      likely changed the page); closes like a trip, on the next Dublin day's daily ok row. The
+ *                      single "ext: reader action: no likers reply / no likes link" errors before it alert nothing.
  * At most one "opened" email and one "recovered" email per run. Repeat errors of an open key send nothing.
  * At most dailyCap (20) emails per Dublin day; the last one says so. While disabled nothing is sent and the
  * error and heartbeat watermarks move to nowMs, so enabling later never replays rows logged while it was off.
@@ -220,7 +227,8 @@ function alertDecision_(logRows, state, nowMs, cfg) {
                 detail: String(r.detail == null ? '' : r.detail) });
   });
   rows.sort(function (a, b) { return a.ts - b.ts; });
-  var maxErr = rows.reduce(function (m, r) { return r.status === 'error' ? Math.max(m, r.ts) : m; }, st.lastErrorTs);
+  var isJam = function (r) { return r.job === 'reader' && r.status === 'warn' && /^engage jam [a-z]+/.test(r.detail); };
+  var maxErr = rows.reduce(function (m, r) { return r.status === 'error' || isJam(r) ? Math.max(m, r.ts) : m; }, st.lastErrorTs);
 
   if (!(cfg && cfg.enabled)) {
     st.lastErrorTs = Math.max(maxErr, nowMs);
@@ -232,7 +240,15 @@ function alertDecision_(logRows, state, nowMs, cfg) {
   rows.forEach(function (r) {
     var isReader = r.job === 'reader';
     var hb = isReader && r.status === 'heartbeat' ? heartbeatStatus_(r.detail) : null;
-    if (r.status === 'error') {
+    if (isJam(r)) {
+      var jk = 'jam:reader:' + /^engage jam ([a-z]+)/.exec(r.detail)[1];
+      if (r.ts > startErr && !st.open[jk]) {
+        st.open[jk] = { since: r.ts, job: 'reader' };
+        opened.push({ key: jk, text: 'reader: the ' + jk.slice(11) + ' list could not be read twice today; Instagram may have changed the page (lists still fill from the Meta API)' });
+      }
+    } else if (r.status === 'error' && isReader && /^ext: reader action(?: failed)?: (?:no likers reply|no likes link)/.test(r.detail)) {
+      // one failed likers read: the engage jam row covers it once it repeats (2026-12-13, was an alert + recovery each time)
+    } else if (r.status === 'error') {
       var sub = isReader ? readerErrorKind_(r.detail) : '';
       var key = isReader && sub ? 'err:reader:' + sub : 'err:' + r.job;
       if (r.ts > startErr && !st.open[key]) {
@@ -275,10 +291,11 @@ function alertDecision_(logRows, state, nowMs, cfg) {
 
   // The WhatsApp service has its own heartbeat (job=wa), judged apart from the reader's.
   if (lastWaHb) {
-    var waStale = nowMs - lastWaHb > staleMs;
+    var waStaleMs = (cfg && cfg.waStaleMs) || staleMs;
+    var waStale = nowMs - lastWaHb > waStaleMs;
     if (waStale && !st.open['stale:wa']) {
       st.open['stale:wa'] = { since: nowMs, job: 'wa' };
-      opened.push({ key: 'stale:wa', text: 'wa: no heartbeat for over ' + Math.round(staleMs / 60000) +
+      opened.push({ key: 'stale:wa', text: 'wa: no heartbeat for over ' + Math.round(waStaleMs / 60000) +
         ' min (last ' + new Date(lastWaHb).toISOString() + ' UTC)' });
     } else if (!waStale && st.open['stale:wa']) {
       delete st.open['stale:wa'];
@@ -349,19 +366,23 @@ function alertCheck() {
     var props = PropertiesService.getScriptProperties();
     var state = null;
     try { state = JSON.parse(props.getProperty(ALERT_STATE_KEY) || 'null'); } catch (e) { state = null; }
-    var out = alertDecision_(rows, state, Date.now(), { enabled: enabled, staleMs: ALERT_STALE_MS,
+    var out = alertDecision_(rows, state, Date.now(), { enabled: enabled, staleMs: ALERT_STALE_MS, waStaleMs: ALERT_WA_STALE_MS,
       today: Utilities.formatDate(new Date(), 'Europe/Dublin', 'yyyy-MM-dd'),
       dayOf: function (ms) { return Utilities.formatDate(new Date(ms), 'Europe/Dublin', 'yyyy-MM-dd'); } });
     if (out.send.length) {
       var to = String(cfg.alert_email || '').trim() || Session.getEffectiveUser().getEmail();
       out.send.forEach(function (m) {
-        MailApp.sendEmail(to, m.subject, m.body);
+        MailApp.sendEmail(to, ALERT_SUBJECT, m.subject + '\n\n' + m.body);
         // Edgar 2026-12-09: the email went unseen (12-09 06:45 stall); each alert is also a WhatsApp notice to him,
         // sent by the PC's WhatsApp service. The email stays as the fallback for when the PC itself is down.
         try { outboxNotice_(ss, m.subject + ': ' + m.body); } catch (e) { console.error('alert notice failed: ' + e); }
       });
     }
     props.setProperty(ALERT_STATE_KEY, JSON.stringify(out.state));
+    // The PC's WhatsApp service watches this stamp: no check for 30 min = the alerts themselves stopped (2026-12-13).
+    var sh = ss.getSheetByName(SH_CONFIG);
+    var at = configRow_('alert_checked_at');
+    if (at) sh.getRange(at, 2).setValue(Date.now()); else sh.appendRow(['alert_checked_at', Date.now()]);
   } finally {
     lock.releaseLock();
   }

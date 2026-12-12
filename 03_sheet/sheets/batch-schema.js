@@ -6,7 +6,7 @@ const templateRules = require('../../02_match/templates/rules.js');
 const CATS = ['booked', 'talks', 'stalled_by_us'];
 const OPS = ['update', 'note', 'insert', 'rename', 'exclude', 'exclude_fix', 'priority_list', 'daily_counts', 'sends', 'templates', 'sends_review', 'outbox', 'outbox_cancel', 'weekly', 'posts'];
 // Phase 8 post numbers: the only Posts columns a posts op may write (topic_tag, hook_type, template_id stay human-owned).
-const POSTS_COLS = ['post_id', 'shortcode', 'permalink', 'posted_at', 'media_type', 'caption', 'reach', 'views', 'likes', 'comments', 'saves', 'shares', 'follows', 'metrics_updated_at'];
+const POSTS_COLS = ['post_id', 'shortcode', 'permalink', 'posted_at', 'media_type', 'caption', 'reach', 'views', 'likes', 'comments', 'saves', 'shares', 'follows', 'metrics_updated_at', 'thumb', 'video'];
 const POSTS_NUMS = ['reach', 'views', 'likes', 'comments', 'saves', 'shares', 'follows'];
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';

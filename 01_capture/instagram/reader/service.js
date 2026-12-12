@@ -39,6 +39,12 @@ const LINK_RELOAD_GAP_MS = 15 * MIN; // thread-link reloads at most this often /
 const YIELD_WARN_MS = 60 * MIN;
 const PAUSE_WARN_MS = 2 * HOUR;
 const HISTORY_KEEP = 120;
+// Self-recovery (Edgar 2026-12-11): the extension reports an Instagram page that stopped answering (orphaned after an
+// extension reload, frozen); the service grants one tab reload at most this often, and this many a Dublin day.
+const RECOVER_GAP_MS = 15 * MIN;
+const RECOVER_PER_DAY = 8;
+// Chrome not running at all during a stall: start it on the inbox (one tab), at most this often (2026-12-11).
+const LAUNCH_GAP_MS = 60 * MIN;
 const DEFAULT_HOLD_HOURS = 3;
 const EVENT_TYPES = ['action', 'trip', 'trips', 'budget', 'hidden', 'visible', 'error', 'yield'];
 const DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
@@ -118,6 +124,11 @@ async function startService(opts) {
   let lastRefreshWarnAt = null;
   let cache = null; // {tickets, exclusions, holdHours, apiMode}
   let lastScanCheckAt = null; let scan = null; let scanHandled = 0; // Sync button
+  // Dashboard Health switch (Edgar 2026-12-11), Config reader_mode: on = read outside the active window too, off = paused,
+  // anything else = auto (the window). Budget, caps and breakers bind in every mode. Read with the Sync check, once a minute.
+  let readerMode = 'auto';
+  let readHandled = 0; // the newest Config reader_read taken
+  let lastLaunchAt = null;
   let ticking = null;
 
   // Resolves true when the row was written. ts: the row's timestamp (default: the clock now).
@@ -241,15 +252,19 @@ async function startService(opts) {
       const engageUsed = Number(st.engageUsed) || 0;
       // Phase 9: only the inbox share marks the day partial; followers/likers actions never do.
       if (ceiling > 0 && spent - engageUsed >= inboxCap && !Number.isFinite(st.capAt)) st.capAt = now;
+      // A "Read now" request also runs outside the reader's hours (never when Off or paused).
+      const asked = !!(engage && engage.forcePending && engage.forcePending(now));
       const action = core.nextAction({
-        paused: store.isPaused(now), tripped: st.tripped, visible: st.visible, used: spent, ceiling, readerCap,
+        paused: store.isPaused(now) || readerMode === 'off', force: readerMode === 'on' || asked, tripped: st.tripped, visible: st.visible, used: spent, ceiling, readerCap,
         // Edgar 2026-12-06: with the Meta API live it owns the inbox; the Chrome reader only reads followers/likers.
         inboxCap: cache && cache.apiMode === 'live' ? 0 : inboxCap, inboxUsed: spent - engageUsed,
         linkWanted: st.linkWantedAt != null && !(now - (st.lastReloadAt == null ? -Infinity : st.lastReloadAt) < LINK_RELOAD_GAP_MS), engageUsed, lastWasEngage: st.lastWasEngage === true, onInbox: st.onInbox !== false, engage: engageNext ? engageNext(now) : null,
         lastReloadAt: st.lastReloadAt, scrollsThisCycle: st.scrollsThisCycle,
         lowestCaptureFresh: st.lowestCaptureFresh, queue: buildQueue(st, now, today), rand,
       }, now);
-      return Object.assign({}, action, { ceiling, readerCap, inboxCap, used: st.used, sharedCalls: Number(st.sharedCalls) || 0 });
+      // ctl.js reload-ext: the extension reloads itself from disk, once (the tab recovery then re-injects the page scripts).
+      const reloadExt = store.takeReloadExt();
+      return Object.assign({}, action, { ceiling, readerCap, inboxCap, used: st.used, sharedCalls: Number(st.sharedCalls) || 0, ...(readerMode === 'on' || asked ? { force: true } : {}), ...(reloadExt ? { reloadExt: true } : {}) });
     });
   }
 
@@ -281,6 +296,33 @@ async function startService(opts) {
       st.capturesToday += 1;
     });
     return true;
+  }
+
+  // POST /recover: grant the extension one reload of a dead Instagram tab, or tell it to wait. Granted only when an
+  // action would be: not paused / Off / tripped / yielding to Claude, inside the window (or On / Read now), budget left.
+  // A reload is an Instagram page load, so it counts one action in `used`; one warn row each.
+  async function recover() {
+    const now = clock();
+    const n = mutate((st) => {
+      const today = rollover(st, now);
+      const ceiling = core.ceilingFor(st.history, today);
+      const spent = Math.max(st.used, Number(st.sharedCalls) || 0);
+      const asked = !!(engage && engage.forcePending && engage.forcePending(now));
+      const done = st.recoverDate === today ? Number(st.recovers) || 0 : 0;
+      const ok = !store.isPaused(now) && readerMode !== 'off' && !st.tripped
+        && !(Number.isFinite(st.yieldUntil) && st.yieldUntil > now)
+        && (core.inActiveWindow(now) || readerMode === 'on' || asked)
+        && spent < Math.min(ceiling, core.readerCapFor(ceiling))
+        && !(Number.isFinite(st.lastRecoverAt) && now - st.lastRecoverAt < RECOVER_GAP_MS)
+        && done < RECOVER_PER_DAY;
+      if (!ok) return 0;
+      st.recoverDate = today; st.recovers = done + 1; st.lastRecoverAt = now;
+      st.used += 1;
+      historyRow(st, today).used = st.used;
+      return st.recovers;
+    });
+    if (n) await safeLog('warn', `recover: Instagram page not answering, tab reloaded (${n} today)`);
+    return n ? { action: 'recover' } : { action: 'wait' };
   }
 
   async function event(body) {
@@ -401,8 +443,8 @@ async function startService(opts) {
       if (await safeLog('ok', dailyDetail(st.pendingDaily))) st = mutate((s) => { s.pendingDaily = null; return s; });
     }
     const pause = store.pauseInfo(now);
-    const paused = pause.paused;
-    const inWindow = core.inActiveWindow(now);
+    const paused = pause.paused || readerMode === 'off';
+    const inWindow = core.inActiveWindow(now) || readerMode === 'on';
     const active = inWindow && !paused && !st.tripped;
     if (active && activeSince == null) activeSince = now;
     if (!active) activeSince = null;
@@ -413,6 +455,16 @@ async function startService(opts) {
       if (!stallLogged) {
         stallLogged = true;
         await safeLog('error', errorDetail('stall', `no extension contact for ${Math.floor(quiet / MIN)} min inside the active window`));
+      }
+      // opts.launchChrome() -> true when Chrome was not running and was started (false: it runs; the tab recovery's job).
+      if (opts.launchChrome && !(lastLaunchAt != null && now - lastLaunchAt < LAUNCH_GAP_MS)) {
+        lastLaunchAt = now;
+        let started = false;
+        try { started = await opts.launchChrome(); } catch (e) { console.error('reader: chrome launch failed: ' + trunc(e && e.message, 120)); }
+        if (started) {
+          mutate((s) => { s.used += 1; historyRow(s, s.date).used = s.used; }); // a page load, like a reload
+          await safeLog('warn', 'recover: Chrome was not running; started it on the Instagram inbox');
+        }
       }
     }
     // Partial-day accounting: window time since the last tick (from today's midnight at most) lost to a stall.
@@ -440,6 +492,22 @@ async function startService(opts) {
         const g = await client.get('Config!A:B');
         const cfg = {};
         for (const r of (g && g.values) || []) { const k = String((r && r[0]) || '').trim(); if (k && !(k in cfg)) cfg[k] = r[1]; }
+        const m = String(cfg.reader_mode == null ? '' : cfg.reader_mode).trim().toLowerCase();
+        readerMode = m === 'on' || m === 'off' ? m : 'auto';
+        // Health "Read now" (Edgar 2026-12-11): Config reader_read = '<followers|shortcode>|<epoch ms>'; a new one goes first.
+        const rr = /^(followers|[A-Za-z0-9_-]{5,40})\|(\d{10,15})$/.exec(String(cfg.reader_read == null ? '' : cfg.reader_read).trim());
+        if (rr && Number(rr[2]) > readHandled && now - Number(rr[2]) < 30 * MIN && engage && engage.forceRead) {
+          readHandled = Number(rr[2]);
+          engage.forceRead(rr[1] === 'followers' ? require('./engage.js').FOLLOWERS_TARGET : rr[1], now, Number(rr[2]));
+        }
+        // How it went, back into the same cell (Edgar 2026-12-11): '<target>|<stamp>|<state>[|<people>]', only while the
+        // cell still holds that request (a newer ask is never overwritten).
+        const run = engage && engage.forceStatus ? engage.forceStatus() : null;
+        const cell = String(cfg.reader_read == null ? '' : cfg.reader_read).trim();
+        if (run && run.state !== 'asked' && cell.split('|')[1] === String(run.req)) {
+          const out = `${cell.split('|')[0]}|${run.req}|${run.state}${run.state === 'done' ? `|${run.n || 0}` : ''}`;
+          if (out !== cell) await tabs.setConfig(client, 'reader_read', out);
+        }
         const req = Number(cfg.scan_requested) || 0;
         if (req > (Number(cfg.scan_done) || 0) && req !== scanHandled && !scan) {
           scan = { req, at: now };
@@ -522,13 +590,17 @@ async function startService(opts) {
       const given = req.headers['x-reader-token'];
       if (typeof given !== 'string' || !crypto.timingSafeEqual(sha(given), tokenHash)) { req.resume(); return send(401, { error: 'token' }); }
       if (req.headers.origin !== extensionOrigin) { req.resume(); return send(403, { error: 'origin' }); }
+      const url = new URL(req.url, 'http://127.0.0.1');
+      // A dead Instagram page is not contact: if the recovery fails, the stall still shows.
+      if (req.method === 'POST' && url.pathname === '/recover') { req.resume(); return send(200, await recover()); }
       lastContact = clock();
       stallLogged = false;
       mutate((st) => { st.lastContactAt = lastContact; });
-      const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/plan') return send(200, plan({ calls: url.searchParams.get('calls'), day: url.searchParams.get('day') }));
-      if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
-      if (req.method === 'POST' && url.pathname === '/health') { req.resume(); return send(200, { ok: true }); }
+      // wake: the extension, waiting out a long plan, should ask for a plan now (a Read now or a reload-ext is waiting).
+      const wake = () => store.reloadExtAsked() || !!(engage && engage.forcePending && engage.forcePending(clock()));
+      if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true, wake: wake() });
+      if (req.method === 'POST' && url.pathname === '/health') { req.resume(); return send(200, { ok: true, wake: wake() }); }
       // Chrome omits Origin on extension GETs, so the extension polls the plan with a POST (Origin is sent) and a JSON body.
       if (req.method === 'POST' && url.pathname === '/plan') {
         const b = await readBody(req);
@@ -608,6 +680,7 @@ function buildApiRunner({ client, which, onNewMessages = () => {}, onCaptures = 
     const ts = require('../../../_tools/cli/transcript-tool.js').readMessages(h).map((x) => Date.parse(x.ts)).filter(Number.isFinite);
     return ts.length ? Math.max(...ts) : 0;
   };
+  let lastNewPostRun = -Infinity;
   const runner = createApiRunner({
     stateFile: paths.API_STATE,
     capturesDirFor: (mode) => (mode === 'live' ? paths.CAPTURES : paths.CAPTURES_API),
@@ -623,19 +696,25 @@ function buildApiRunner({ client, which, onNewMessages = () => {}, onCaptures = 
       appendNotice: require('../../../04_whatsapp/whatsapp/sheet-io.js').appendNotice, log: tabs.log,
     }),
     posts: () => require('../api/posts.js').runPosts({ graph, client, which, log: tabsLog }),
+    // Edgar 2026-12-09/10: her follower count (one call, every 2 min); a rise makes the Chrome reader read the followers list next.
+    followers: async () => {
+      let me;
+      try { me = await graph.get(`/${await graph.igId()}`, { fields: 'followers_count' }, { bucket: 'post', gap: 'open', kind: 'node' }); }
+      catch (e) { if (e && e.reason) return { stopped: e.reason }; throw e; } // a stopped API: no call, no log line every 2 min
+      onFollowers(Number(me && me.followers_count));
+      return null;
+    },
     engage: async () => {
       const E = require('../api/engage-posts.js');
       const r = await E.collectRecent({ graph });
       if (r.posts.length || !r.stopped) E.writeRecent(paths.RECENT_POSTS, r);
       // Edgar 2026-12-09: a post whose like count rose has its likers read next (the counts come with the posts call).
       if (r.posts.length) onLikes(r.posts);
+      // Edgar 2026-12-10: a post made after the 06:00 run gets its card now (at most one extra run an hour).
+      if (!r.stopped && require('../api/posts.js').newPostSeen(graph.state(), r.posts) && Date.now() - lastNewPostRun >= 3600000) {
+        lastNewPostRun = Date.now(); runner.postsNow();
+      }
       if (r.stopped) return r;
-      // Edgar 2026-12-09: her follower count (one call); a rise makes the Chrome reader read the followers list next.
-      // A failure here only skips the trigger; the DM check below still runs (a breaker trip stops it there too).
-      try {
-        const me = await graph.get(`/${await graph.igId()}`, { fields: 'followers_count' }, { bucket: 'post', gap: 'open', kind: 'node' });
-        onFollowers(Number(me && me.followers_count));
-      } catch (e) { console.error('reader: follower count failed: ' + trunc(e && e.message, 120)); }
       // Edgar 2026-12-06: check with the Meta API who was already messaged before anyone reaches the lists (~20 calls an hour).
       const lists = require('./engage.js').listsFor(require('./engage.js').load(paths.ENGAGE_STATE), Date.now());
       const candidates = [...lists.newFollowers.map((f) => ({ username: f.username, at: f.first_seen })),
@@ -674,6 +753,17 @@ function startHookBridge({ apiRunner, which, onEvents, onTick }) {
   console.log('reader: Meta webhook bridge on');
 }
 
+// Starts Chrome (profile Default, where the reader extension is installed) on the inbox, only if no chrome.exe runs:
+// with Chrome open a second Instagram tab must never be made. The task runs in Edgar's logged-in session.
+const CHROME_EXE = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+async function launchChrome() {
+  const cp = require('node:child_process');
+  const out = cp.execFileSync('tasklist', ['/FI', 'IMAGENAME eq chrome.exe', '/NH'], { encoding: 'utf8', windowsHide: true });
+  if (/chrome\.exe/i.test(out)) return false;
+  cp.spawn(CHROME_EXE, ['--profile-directory=Default', 'https://www.instagram.com/direct/inbox/'], { detached: true, stdio: 'ignore' }).unref();
+  return true;
+}
+
 async function main(argv) {
   const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const which = arg('--sheet') || 'test';
@@ -696,7 +786,7 @@ async function main(argv) {
   const apiRunner = buildApiRunner({ client, which, onNewMessages: (h) => wantLinks(h), onCaptures: () => ingestSoon(), onFollowers: (n) => engage.followerCount(n, Date.now()), onLikes: (posts) => engage.likeCounts(posts, Date.now()) });
   const engage = require('./engage.js').createEngage({ file: paths.ENGAGE_STATE, postsFile: paths.RECENT_POSTS,
     warn: (w) => tabs.log(client, 'reader', 'warn', w).catch((e) => console.error('reader: SystemLog write failed: ' + trunc(e && e.message, 120))) });
-  const svc = await startService({ port: 47321, token, extensionOrigin, client, ingest: (o) => require('../ingest.js').run(o), publish, apiRunner, engage, autoTick: true,
+  const svc = await startService({ port: 47321, token, extensionOrigin, client, ingest: (o) => require('../ingest.js').run(o), publish, apiRunner, engage, autoTick: true, launchChrome,
     apiSummary: (now, mode) => { const P = require('../api/pace.js'); return P.apiSummary(P.rollDay(P.loadState(paths.API_STATE), now), now, mode); } });
   wantLinks = svc.wantLinks;
   ingestSoon = svc.ingestSoon;

@@ -23,7 +23,7 @@ const OWNER = 'owner@example.com';
 const ADMIN = 'admin@example.com';
 const ROUTES: [string, string][] = [['GET', '/api/me'], ['GET', '/api/today'], ['GET', '/api/lead/need_a'], ['GET', '/api/leads'], ['GET', '/api/outbox'], ['GET', '/api/health'],
   ['GET', '/api/admin/links'], ['GET', '/api/admin/exclusions'], ['GET', '/api/admin/matches'], ['POST', '/api/admin/matches/s_x'],
-  ['POST', '/api/outbox/x/approve'], ['POST', '/api/outbox/x/cancel'], ['POST', '/api/brief/retry'], ['POST', '/api/wa/pause'], ['POST', '/api/wa/resume'], ['GET', '/api/sync'], ['POST', '/api/sync']];
+  ['POST', '/api/outbox/x/approve'], ['POST', '/api/outbox/x/cancel'], ['POST', '/api/brief/retry'], ['POST', '/api/wa/pause'], ['POST', '/api/wa/resume'], ['GET', '/api/sync'], ['POST', '/api/sync'], ['POST', '/api/reader/mode'], ['POST', '/api/reader/read']];
 const cfg = (tabs: Record<string, unknown[][]>, k: string) => tabs.Config.find((r) => r[0] === k)![1];
 
 test('every /api route is 401 without a session, with a forged or expired cookie, or for an inactive or unknown user', async () => {
@@ -128,6 +128,18 @@ test('pause and resume write Config wa_paused and log each', async () => {
   assert.strictEqual(cfg(tabs, 'wa_paused'), true);
   await req('POST', '/api/wa/resume', ADMIN);
   assert.strictEqual(cfg(tabs, 'wa_paused'), false);
+  assert.strictEqual(tabs.SystemLog.filter((x) => x[1] === 'dashboard').length, 2);
+});
+
+test('reader mode (Edgar 2026-12-11): admin sets on / auto / off in Config, logged; anything else 400; health shows it', async () => {
+  const { req, tabs } = setup();
+  assert.strictEqual((await req('POST', '/api/reader/mode', ADMIN, { mode: 'on' })).status, 200);
+  assert.strictEqual(cfg(tabs, 'reader_mode'), 'on');
+  assert.strictEqual((await req('GET', '/api/health', ADMIN)).json.readerMode, 'on');
+  assert.strictEqual((await req('POST', '/api/reader/mode', ADMIN, { mode: 'max' })).status, 400);
+  assert.strictEqual(cfg(tabs, 'reader_mode'), 'on');
+  await req('POST', '/api/reader/mode', ADMIN, { mode: 'off' });
+  assert.strictEqual(cfg(tabs, 'reader_mode'), 'off');
   assert.strictEqual(tabs.SystemLog.filter((x) => x[1] === 'dashboard').length, 2);
 });
 
@@ -267,4 +279,35 @@ test('Sync: a request the PC never answered stops counting as running after 15 m
   const late = setup(s.tabs, NOW + 16 * 60_000);
   assert.strictEqual((await late.req('GET', '/api/sync', OWNER)).json.running, false);
   assert.strictEqual((await late.req('POST', '/api/sync', OWNER)).json.requested, NOW + 16 * 60_000);
+});
+
+test('POST /api/reader/read (Edgar 2026-12-11): admin asks the Chrome reader for new followers or one post\'s likers now', async () => {
+  const { req, tabs } = setup();
+  assert.strictEqual((await req('POST', '/api/reader/read', ADMIN, { target: 'followers' })).status, 200);
+  assert.match(String(cfg(tabs, 'reader_read')), /^followers\|\d+$/);
+  assert.strictEqual((await req('POST', '/api/reader/read', ADMIN, { target: 'DxAbc_12' })).status, 200);
+  assert.match(String(cfg(tabs, 'reader_read')), /^DxAbc_12\|\d+$/);
+  assert.strictEqual((await req('POST', '/api/reader/read', ADMIN, { target: 'not a code!' })).status, 400);
+  assert.match(String(cfg(tabs, 'reader_read')), /^DxAbc_12\|/);
+  assert.deepStrictEqual(((await req('GET', '/api/reader/read', ADMIN)).json as any).state, 'asked');
+  const row = tabs.Config.find((r: unknown[]) => r[0] === 'reader_read')!;
+  row[1] = `${row[1]}|done|14`;
+  const done = (await req('GET', '/api/reader/read', ADMIN)).json as any;
+  assert.deepStrictEqual([done.target, done.state, done.n], ['DxAbc_12', 'done', 14]);
+  row[1] = 'followers|1000|reading';
+  assert.strictEqual(((await req('GET', '/api/reader/read', ADMIN)).json as any).state, 'reading');
+  row[1] = 'followers|1000';
+  assert.strictEqual(((await req('GET', '/api/reader/read', ADMIN)).json as any).state, 'lapsed', 'never taken in 30 min');
+});
+
+test('OWASP WSTG: Worker answers carry security headers and no-store; plain http goes to https (2026-12-13)', async () => {
+  const { app } = setup();
+  const r = await app.request('https://dash.example/api/me');
+  assert.strictEqual(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(r.headers.get('x-frame-options'), 'DENY');
+  assert.strictEqual(r.headers.get('cache-control'), 'no-store');
+  assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/);
+  const h = await app.request('http://dash.example/api/me');
+  assert.deepStrictEqual([h.status, h.headers.get('location')], [301, 'https://dash.example/api/me']);
+  assert.notStrictEqual((await app.request('http://localhost/api/me')).status, 301);
 });

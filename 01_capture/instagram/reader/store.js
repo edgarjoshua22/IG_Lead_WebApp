@@ -1,6 +1,7 @@
 'use strict';
 // The only module that reads or writes data/reader/state.json, the pause file and capture files.
 const fs = require('node:fs');
+const { renameSync } = require('../../../_shared/lib/rename.js');
 const path = require('node:path');
 const paths = require('../../../_shared/lib/paths');
 const core = require('./core.js');
@@ -22,6 +23,12 @@ function createStore({ root } = {}) {
   const readerDir = root ? path.join(root, 'data', 'reader') : paths.READER;
   const stateFile = path.join(readerDir, 'state.json');
   const pauseFile = path.join(readerDir, 'PAUSED');
+  // ctl.js reload-ext: a flag file, so ctl never writes state.json under the running service.
+  const reloadExtFile = path.join(readerDir, 'RELOAD_EXT');
+  const askReloadExt = () => { fs.mkdirSync(readerDir, { recursive: true }); fs.writeFileSync(reloadExtFile, ''); };
+  const reloadExtAsked = () => fs.existsSync(reloadExtFile);
+  // True once per ask: the file is gone after this.
+  const takeReloadExt = () => { try { fs.rmSync(reloadExtFile); return true; } catch (_) { return false; } };
 
   function readState() {
     // Defaults only when the file does not exist. Any other failure throws: silently starting from defaults
@@ -40,7 +47,7 @@ function createStore({ root } = {}) {
     fs.mkdirSync(readerDir, { recursive: true });
     const tmp = stateFile + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + '\n');
-    fs.renameSync(tmp, stateFile);
+    renameSync(tmp, stateFile);
   }
   // The pause file: {"since": ms, "until": ms|null} (until = auto-expiry from `ctl.js pause <minutes>`). Fail closed:
   // any other content (the old "paused" line) or an unreadable file is an indefinite pause from the file's mtime.
@@ -89,14 +96,14 @@ function createStore({ root } = {}) {
   function markFailed(file) {
     const dir = path.join(path.dirname(file), 'failed');
     fs.mkdirSync(dir, { recursive: true });
-    fs.renameSync(file, path.join(dir, path.basename(file)));
+    renameSync(file, path.join(dir, path.basename(file)));
   }
   const readCapture = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
   // Moves a processed capture to <captures>/<date>/done/.
   function markDone(file) {
     const done = path.join(path.dirname(file), 'done');
     fs.mkdirSync(done, { recursive: true });
-    fs.renameSync(file, path.join(done, path.basename(file)));
+    renameSync(file, path.join(done, path.basename(file)));
   }
 
   // Gap flags (written by ingest, read by the queue): flags.gap is the handle list. A flag means "read this thread
@@ -123,7 +130,7 @@ function createStore({ root } = {}) {
     fs.mkdirSync(readerDir, { recursive: true });
     const file = path.join(readerDir, name);
     fs.writeFileSync(file + '.tmp', JSON.stringify(list, null, 2) + '\n');
-    fs.renameSync(file + '.tmp', file);
+    renameSync(file + '.tmp', file);
   }
   // Verify items (link-audit) whose thread was captured and ingested: removed from state.json, returned to the caller.
   function removeVerify(threadId) {
@@ -173,7 +180,7 @@ function createStore({ root } = {}) {
   }
 
   return {
-    readState, writeState, isPaused, pauseInfo, setPaused, writeCapture, listCaptures, readCapture, markDone, markFailed,
+    readState, writeState, askReloadExt, takeReloadExt, reloadExtAsked, isPaused, pauseInfo, setPaused, writeCapture, listCaptures, readCapture, markDone, markFailed,
     setGap, clearGap, hasGap, readList, writeList, removeVerify, onceOnDate, acquireIngestLock, lockFile, capturesDir, readerDir,
   };
 }

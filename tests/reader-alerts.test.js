@@ -194,3 +194,32 @@ function runs2(steps) {
     return { subjects: r.send.map((m) => m.subject), bodies: r.send.map((m) => m.body).join('\n'), open: Object.keys(state.open).sort() };
   });
 }
+
+test('stale:wa uses cfg.waStaleMs when given (10 min, 2026-12-12)', () => {
+  const t0 = Date.UTC(2026, 11, 12, 12, 0);
+  const rows = [{ ts: new Date(t0), job: 'wa', status: 'heartbeat', detail: 'state=ready' }];
+  const c = (now) => ({ enabled: true, today: dayOf(now), dayOf, waStaleMs: 10 * MIN });
+  const a = alertDecision_(rows, null, t0 + 9 * MIN, c(t0 + 9 * MIN));
+  assert.ok(!a.state.open['stale:wa']);
+  const b = alertDecision_(rows, a.state, t0 + 11 * MIN, c(t0 + 11 * MIN));
+  assert.ok(b.state.open['stale:wa']);
+  assert.match(b.send[0].body, /over 10 min/);
+});
+
+test('engage jam: one alert that stays open for the Dublin day; single likers failures alert nothing (2026-12-13)', () => {
+  const t0 = Date.UTC(2026, 11, 12, 10, 0);
+  const c = (now) => ({ enabled: true, today: dayOf(now), dayOf, staleMs: 24 * 60 * MIN });
+  const one = [{ ts: t0, job: 'reader', status: 'error', detail: 'ext: reader action: no likers reply (dialog open, seen: none)' }];
+  const a = alertDecision_(one, { lastErrorTs: t0 - 1, open: {} }, t0 + MIN, c(t0 + MIN));
+  assert.deepStrictEqual([a.send.length, Object.keys(a.state.open)], [0, []]);
+  const jam = one.concat([{ ts: t0 + 30 * MIN, job: 'reader', status: 'warn', detail: 'engage jam likers' },
+    { ts: t0 + 40 * MIN, job: 'reader', status: 'heartbeat', detail: 'status=active' }]);
+  const b = alertDecision_(jam, a.state, t0 + 41 * MIN, c(t0 + 41 * MIN));
+  assert.deepStrictEqual(Object.keys(b.state.open), ['jam:reader:likers']);
+  assert.match(b.send[0].body, /likers list could not be read/);
+  const same = jam.concat([{ ts: t0 + 60 * MIN, job: 'reader', status: 'warn', detail: 'engage jam likers' }]);
+  assert.strictEqual(alertDecision_(same, b.state, t0 + 61 * MIN, c(t0 + 61 * MIN)).send.length, 0, 'no repeat');
+  const next = same.concat([{ ts: t0 + 20 * 60 * MIN, job: 'reader', status: 'ok', detail: 'daily' }]);
+  const d = alertDecision_(next, b.state, t0 + 20 * 60 * MIN + 1, c(t0 + 20 * 60 * MIN + 1));
+  assert.deepStrictEqual(Object.keys(d.state.open), [], 'closes on the next day\'s daily row');
+});

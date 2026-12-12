@@ -68,6 +68,8 @@ function buildProspects({ posts = [], newFollowers = [], followerSet = new Set()
     if (p.shortcode && Number.isFinite(t) && now - t <= POST_DAYS * DAY) recent.set(p.shortcode, { ...p, t });
   }
   const names = new Map();
+  const pics = new Map(); // handle -> profile picture link (the reader's newest)
+  for (const x of [...newFollowers, ...likers]) { const h = norm(x && x.username); if (h && x.pic) pics.set(h, x.pic); }
   const eng = new Map();
   const add = (h, e) => { if (!eng.has(h)) eng.set(h, []); eng.get(h).push(e); };
   for (const l of likers) {
@@ -96,7 +98,10 @@ function buildProspects({ posts = [], newFollowers = [], followerSet = new Set()
         return `${k} "${recent.get(sc).title || sc}"`;
       }).join('; ');
   };
-  const row = (section, h, name, action, from, reason, at) => ({ section, handle: h, first: firstName(name), display_name: name || '', action, from, reason, at: minute(at), _at: at });
+  // The post engaged with last (the first one the reason names).
+  const lastPost = (list) => list.reduce((a, e) => (e.at > a.at ? e : a)).shortcode;
+  const row = (section, h, name, action, from, reason, at, list = null) => ({ section, handle: h, first: firstName(name), display_name: name || '', action, from, reason, at: minute(at),
+    shortcode: list ? lastPost(list) : '', posts: list ? new Set(list.map((e) => e.shortcode)).size : '', pic: pics.get(h) || '', _at: at, _posts: list ? [...new Set(list.map((e) => e.shortcode))] : [] });
 
   const followers = new Map();
   for (const f of newFollowers) {
@@ -105,7 +110,8 @@ function buildProspects({ posts = [], newFollowers = [], followerSet = new Set()
     if (!eligible(h) || welcomeAt.has(h) || !Number.isFinite(seen) || now - seen > NEW_DAYS * DAY) continue;
     if (contacted(h)) { markSent(h, 'welcome', seen); continue; }
     if (f.full_name) names.set(h, f.full_name);
-    followers.set(h, row('followers', h, names.get(h), 'welcome', '', `followed ${dayLabel(seen)}`, seen));
+    // from = the Dublin day they followed (Edgar 2026-12-10: the list says how long ago); blank = an older follower
+    followers.set(h, row('followers', h, names.get(h), 'welcome', dublinDate(new Date(seen)), `followed ${dayLabel(seen)}`, seen));
   }
   const engagers = [];
   for (const [h, list] of eng) {
@@ -125,15 +131,20 @@ function buildProspects({ posts = [], newFollowers = [], followerSet = new Set()
       const after = Math.max(at, dublinToUtc(addDays(wDay, 1), 0));
       if (outAfter(h, after)) { markSent(h, 'killshot', after); continue; }
       const ready = addDays(wDay, KILLSHOT_AFTER_DAYS);
-      engagers.push(row('engagers', h, names.get(h), 'killshot', ready > today ? ready : '', `${reason} · follows you`, at));
+      engagers.push(row('engagers', h, names.get(h), 'killshot', ready > today ? ready : '', `${reason} · follows you`, at, list));
       continue;
     }
     if (contacted(h)) { markSent(h, 'killshot', at); continue; }
-    engagers.push(row('engagers', h, names.get(h), 'killshot', '', reason, at));
+    engagers.push(row('engagers', h, names.get(h), 'killshot', '', reason, at, list));
   }
   const f = Array.from(followers.values()).sort((a, b) => b._at - a._at).slice(0, MAX_FOLLOWERS);
   const e = engagers.sort((a, b) => (!!a.from - !!b.from) || (a.from ? a.from.localeCompare(b.from) : b._at - a._at)).slice(0, MAX_ENGAGERS);
-  return [...f, ...e, ...sent.values()].map(({ _at, ...r }) => r);
+  const out = [...f, ...e, ...sent.values()].map(({ _at, _posts, ...r }) => r);
+  // Edgar 2026-12-11: per post, the Post Engagers listed now (before the 150 cap), for its Available leads number.
+  const byPost = {};
+  for (const r of engagers) for (const sc of r._posts) (byPost[sc] = byPost[sc] || []).push(r.handle);
+  Object.defineProperty(out, 'byPost', { value: byPost }); // not enumerable: the rows stay a plain list
+  return out;
 }
 
 module.exports = { buildProspects, PROSPECTS_HEADER, MAX_FOLLOWERS, MAX_ENGAGERS };

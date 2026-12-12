@@ -708,7 +708,9 @@ const NOON = Date.UTC(2026, 11, 1, 12, 0, 0); // Dublin 12:00, inside the active
 const NIGHT = Date.UTC(2026, 11, 1, 3, 0, 0); // Dublin 03:00, outside it
 const TOKEN = 'sw-test-token-not-a-secret';
 
-function makeSw({ token = TOKEN, tabs = [{ id: 7, active: true }], plan = { action: 'scroll', waitMs: 40000, ceiling: 200, used: 3 }, planStatus = 200, tabReply, now = NOON } = {}) {
+function makeSw({ token = TOKEN, tabs = [{ id: 7, active: true }], plan = { action: 'scroll', waitMs: 40000, ceiling: 200, used: 3 }, planStatus = 200, tabReply, now = NOON, recoverReply = { action: 'wait' } } = {}) {
+  const reloads = [];
+  const extReloads = [];
   const store = token ? { readerToken: token } : {};
   const toTabs = [];
   const updates = [];
@@ -728,12 +730,14 @@ function makeSw({ token = TOKEN, tabs = [{ id: 7, active: true }], plan = { acti
       onMessage: { addListener: (f) => L.msg.push(f) },
       onInstalled: { addListener: (f) => L.installed.push(f) },
       onStartup: { addListener: (f) => L.startup.push(f) },
+      reload: () => { extReloads.push(1); },
     },
     storage: { local: { get: async (k) => pick(k), set: async (o) => { Object.assign(store, JSON.parse(JSON.stringify(o))); } } },
     alarms: { get: async (n) => alarms[n], create: (n, o) => { alarms[n] = o; }, onAlarm: { addListener: (f) => L.alarm.push(f) } },
     tabs: {
       query: async () => tabs,
       get: async (id) => ({ id }),
+      reload: async (id) => { reloads.push(id); },
       update: async (id, props) => { updates.push({ id, props: plain(props) }); return { id }; },
       sendMessage: async (id, msg) => {
         toTabs.push({ id, msg: plain(msg) });
@@ -752,7 +756,7 @@ function makeSw({ token = TOKEN, tabs = [{ id: 7, active: true }], plan = { acti
       fetches.push({ url, method: (init && init.method) || 'GET', headers: Object.assign({}, init && init.headers), body: init && init.body ? JSON.parse(init.body) : undefined });
       const isPlan = /\/plan$/.test(url);
       const status = isPlan ? planStatus : 200;
-      return { ok: status >= 200 && status < 300, status, json: async () => (isPlan ? plan : { ok: true }) };
+      return { ok: status >= 200 && status < 300, status, json: async () => (isPlan ? plan : /\/recover$/.test(url) ? recoverReply : { ok: true }) };
     },
   };
   ctx.self = ctx;
@@ -770,7 +774,7 @@ function makeSw({ token = TOKEN, tabs = [{ id: 7, active: true }], plan = { acti
     for (const f of L.msg) if (f(msg, sender || { id: 'ext', tab: { id: 7 }, url: 'https://www.instagram.com/direct/inbox/' }, sr) === true) async = true;
     if (!async && !done) setImmediate(() => resolve(undefined));
   });
-  return { ctx, store, toTabs, updates, fetches, timers, alarms, L, clock, message, tick: () => ctx.__readerTest.tick() };
+  return { ctx, store, toTabs, updates, fetches, timers, alarms, L, clock, message, reloads, extReloads, tick: () => ctx.__readerTest.tick() };
 }
 
 test('sw: registers a 0.5 min alarm and imports the copied core', async () => {
@@ -926,6 +930,33 @@ test('sw: options health check answers the extension page only', async () => {
 
 // ---------- manifest, core copy, snippet, extension id ----------
 
+test('manifest: MV3, main.js MAIN at document_start, bridge isolated at idle, minimal permissions', () => {
+  const m = JSON.parse(read(path.join(EXT, 'manifest.json')));
+  assert.strictEqual(m.manifest_version, 3);
+  assert.deepStrictEqual(m.permissions, ['storage', 'alarms']);
+  assert.deepStrictEqual(m.host_permissions, ['https://www.instagram.com/*', 'http://127.0.0.1:47321/*']);
+  assert.strictEqual(m.optional_permissions, undefined);
+  assert.strictEqual(m.background.service_worker, 'sw.js');
+  assert.strictEqual(m.background.type, undefined, 'classic worker (importScripts core.js)');
+  const main = m.content_scripts.find((c) => c.js.includes('main.js'));
+  const bridge = m.content_scripts.find((c) => c.js.includes('bridge.js'));
+  assert.deepStrictEqual([main.world, main.run_at], ['MAIN', 'document_start']);
+  assert.deepStrictEqual(main.matches, ['https://www.instagram.com/*']);
+  assert.ok(bridge.world === undefined || bridge.world === 'ISOLATED');
+  assert.strictEqual(bridge.run_at, 'document_idle');
+  assert.deepStrictEqual(bridge.matches, ['https://www.instagram.com/*']);
+  assert.strictEqual(m.content_scripts.length, 2);
+  assert.strictEqual(m.options_page, 'options.html');
+  assert.strictEqual(m.externally_connectable, undefined);
+  assert.strictEqual(m.web_accessible_resources, undefined);
+  if (m.key !== undefined) assert.match(m.key, /^[A-Za-z0-9+/]+=*$/);
+  for (const f of ['main.js', 'bridge.js', 'sw.js', 'options.html', 'options.js', 'core.js', 'README.md']) {
+    assert.ok(fs.existsSync(path.join(EXT, f)), f);
+  }
+  assert.ok(!/<script>/.test(read(path.join(EXT, 'options.html'))), 'no inline script');
+  assert.match(read(path.join(EXT, 'options.html')), /type="password"/);
+});
+
 test('core.js in the extension is byte-identical to reader/core.js; copy-core.js copies it', () => {
   assert.ok(fs.readFileSync(path.join(EXT, 'core.js')).equals(fs.readFileSync(CORE)));
   assert.match(read(path.join(EXT, 'copy-core.js')), /reader['"],?\s*['"]core\.js|\.\.\/reader\/core\.js/);
@@ -985,6 +1016,20 @@ test('snippet: BLOCK list unchanged and ALLOW gains nothing', () => {
   assert.ok(src.includes("const BLOCK = [/\\/direct_v2\\//, /\\/users\\/\\d+\\/info\\//, /web_profile_info/, /\\/api\\/graphql/, /\\/graphql\\/query/];"));
   assert.ok(src.includes("const ALLOW = [/^\\/api\\/v1\\/media\\/\\d+(_\\d+)?\\/(comments|likers)\\//, /^\\/api\\/v1\\/media\\/\\d+(_\\d+)?\\/comments\\/\\d+\\/child_comments\\//];"));
 });
+
+test('ext-id: 32 chars a-p, stable, matches the manifest key; service CLI defaults to it', () => {
+  const X = require('../01_capture/instagram/reader/ext-id.js');
+  const m = JSON.parse(read(path.join(EXT, 'manifest.json')));
+  const id = X.extensionIdFromKey(m.key);
+  assert.match(id, /^[a-p]{32}$/);
+  assert.strictEqual(X.extensionIdFromKey(m.key), id);
+  assert.strictEqual(X.EXTENSION_ORIGIN, 'chrome-extension://' + id);
+  // sha256('') = e3b0c44298fc1c149afbf4c8996fb924... -> e=o 3=d b=l 0=a ...
+  assert.strictEqual(X.extensionIdFromKey(''), 'odlameecjipmbmbejkplpemijjgpljce');
+  assert.match(read(path.join(ROOT, '01_capture', 'instagram', 'reader', 'service.js')), /EXTENSION_ORIGIN/);
+});
+
+// ---------- final-review fixes (C1, C2, I1, I4, I8) ----------
 
 test('C2: the reader share: missing readerCap refuses, calls >= min(readerCap, ceiling - 80) is a budget refusal', async () => {
   const core = require(CORE);
@@ -1129,12 +1174,12 @@ const LIKERS_BODY = 'av=1&fb_api_req_friendly_name=PolarisPostLikedByListDialogQ
 const OWNER_PATH = '/coach_/';
 const respond = (u, body) => (/\/api\/v1\/friendships\/\d+\/followers\//.test(u) ? FOLLOWERS_REPLY : /PolarisPostLikedByListDialogQuery/.test(body) ? LIKERS_REPLY : undefined);
 
-test('parsePeople reads the followers fixture and the likers fixture: usernames, names (and follows) only; junk -> null', () => {
+test('parsePeople reads the followers fixture and the likers fixture: usernames, names (and follows) and the picture link; junk -> null', () => {
   const p = loadMain();
   assert.deepStrictEqual(plain(p.T().parsePeople(FOLLOWERS_REPLY)), { list: 'followers', users: [
-    { username: 'fake_user_01', full_name: 'Fake One' }, { username: 'fake.user_02', full_name: 'Fake Two 🦋' }] });
+    { username: 'fake_user_01', full_name: 'Fake One', pic: 'https://example.invalid/a.jpg' }, { username: 'fake.user_02', full_name: 'Fake Two 🦋', pic: 'https://example.invalid/b.jpg' }] });
   assert.deepStrictEqual(plain(p.T().parsePeople(LIKERS_REPLY)), { list: 'likers', users: [
-    { username: 'fake_liker_01', full_name: 'Liker One', follows: true }, { username: 'fake_liker_02', full_name: '', follows: false }] });
+    { username: 'fake_liker_01', full_name: 'Liker One', follows: true, pic: 'https://example.invalid/c.jpg' }, { username: 'fake_liker_02', full_name: '', follows: false, pic: 'https://example.invalid/d.jpg' }] });
   for (const junk of ['not json', '{"data":{}}', '{"users":"x"}', FIXTURE]) assert.strictEqual(p.T().parsePeople(junk), null);
 });
 
@@ -1144,7 +1189,7 @@ test('a followers reply on her profile is posted as kind people, not as a captur
   await p.ctx.fetch('/api/v1/friendships/123/followers/?count=12&search_surface=follow_list_page', { method: 'GET' });
   await settle();
   assert.deepStrictEqual(p.up('people').map((m) => m.people), [{ list: 'followers', source: 'nav', users: [
-    { username: 'fake_user_01', full_name: 'Fake One' }, { username: 'fake.user_02', full_name: 'Fake Two 🦋' }] }]);
+    { username: 'fake_user_01', full_name: 'Fake One', pic: 'https://example.invalid/a.jpg' }, { username: 'fake.user_02', full_name: 'Fake Two 🦋', pic: 'https://example.invalid/b.jpg' }] }]);
   assert.strictEqual(p.up('capture').length, 0);
   const q = loadMain({ pathname: '/someone_else/', respond });
   q.down({ kind: 'ready' });
@@ -1231,21 +1276,40 @@ test('act followers with the pane already on Follows does not click the heart ag
   assert.deepStrictEqual(clicks, ['follows']);
 });
 
-test('act likers opens the post in the page, then clicks its likes link (2026-12-09); a bad shortcode is refused', async () => {
-  let clicked = 0;
-  const p = loadMain({ q: { 'a[href="/p/DxFake001/liked_by/"]': { click: () => { clicked++; } } } });
+test('act likers loads the post fresh (one counted action, flag in session), then the new page clicks its likes link (2026-12-12)', async () => {
+  const p = loadMain();
   assert.strictEqual(plain(await p.T().act({ action: 'likers', target: 'bad/../x' })).reason, 'error');
   p.down({ kind: 'ready' });
-  const r = plain(await p.T().act({ action: 'likers', target: 'DxFake001' }));
-  assert.deepStrictEqual(p.pushes, ['/p/DxFake001/']);
-  assert.deepStrictEqual(p.assigned, [], 'no page load');
-  assert.strictEqual(clicked, 1);
-  assert.deepStrictEqual([r.acted, r.kind, r.ok], [true, 'likers', true]);
+  p.T().act({ action: 'likers', target: 'DxFake001' }); // never settles: the page unloads, as with a reload
+  await settle();
+  assert.deepStrictEqual(p.assigned, ['/p/DxFake001/'], 'a full page load, not an in-page open');
+  assert.deepStrictEqual(p.pushes, []);
+  assert.deepStrictEqual(JSON.parse(p.session.getItem('crm_reader_outbox')), { acted: true, kind: 'likers' });
   assert.strictEqual(p.state().calls, 1);
-  const n = loadMain();
+  assert.strictEqual(JSON.parse(p.session.getItem('crm_likers_click')).target, 'DxFake001');
+
+  // the fresh page: the flag makes it click the likes link once; a likers reply from any graphql endpoint is kept
+  let clicked = 0;
+  let ctxRef = null;
+  const BODY = 'fb_api_req_friendly_name=PolarisLikersRenamedQuery';
+  const n = loadMain({ pathname: '/p/DxFake001/', session: p.session,
+    respond: (u, body) => (/\/graphql\/query/.test(u) && /Renamed/.test(body) ? LIKERS_REPLY : undefined),
+    q: { 'a[href="/p/DxFake001/liked_by/"]': { click: () => { clicked++; ctxRef.fetch('https://www.instagram.com/graphql/query', { method: 'POST', body: BODY }); } } } });
+  ctxRef = n.ctx;
   n.down({ kind: 'ready' });
-  const r2 = plain(await n.T().act({ action: 'likers', target: 'DxFake001' }));
-  assert.deepStrictEqual([r2.acted, r2.ok, r2.error], [true, false, 'no likes link']);
+  await settle(200);
+  assert.strictEqual(clicked, 1);
+  assert.strictEqual(n.session.getItem('crm_likers_click'), null, 'the flag is used once');
+  const people = n.up('people').map((m) => m.people);
+  assert.deepStrictEqual([people.length, people[0].list, people[0].shortcode], [1, 'likers', 'DxFake001']);
+  assert.strictEqual(n.state(), null, 'the click is not a second count');
+
+  // a page on another post clicks nothing
+  let other = 0;
+  const m = loadMain({ pathname: '/p/OtherPost1/', q: { 'a[href="/p/OtherPost1/liked_by/"]': { click: () => { other++; } } } });
+  m.down({ kind: 'ready' });
+  await settle(100);
+  assert.strictEqual(other, 0);
 });
 
 test('escroll without a dialog list -> error, nothing counted; with one -> one counted scroll step', async () => {
@@ -1291,3 +1355,74 @@ test('sw: the IG tab is made non-discardable, so Memory Saver cannot drop it whi
   assert.deepStrictEqual(s.updates[0].props, { autoDiscardable: false });
 });
 
+
+// ---------- self-recovery (2026-12-11) ----------
+
+const deadPage = (msg) => (msg.kind === 'status' ? null : { ok: true });
+const paths = (s) => s.fetches.map((f) => f.url.replace('http://127.0.0.1:47321', ''));
+
+test('sw: a page that stops answering for 3 min asks /recover; a grant reloads the same tab, a wait does not', async () => {
+  const s = makeSw({ tabReply: deadPage, recoverReply: { action: 'recover' } });
+  await s.tick();
+  assert.strictEqual(s.store.deadSince, NOON);
+  s.clock.t += 2 * 60000; await s.tick();
+  assert.ok(!paths(s).includes('/recover'));
+  assert.ok(!paths(s).includes('/plan')); // a dead page is never planned for
+  s.clock.t += 61000; await s.tick();
+  assert.deepStrictEqual(paths(s).filter((p) => p === '/recover'), ['/recover']);
+  assert.deepStrictEqual(s.reloads, [7]);
+  assert.strictEqual(s.store.deadSince, s.clock.t); // the next try waits another 3 min (the service: 15)
+
+  const w = makeSw({ tabReply: deadPage });
+  await w.tick(); w.clock.t += 4 * 60000; await w.tick();
+  assert.ok(paths(w).includes('/recover'));
+  assert.deepStrictEqual(w.reloads, []);
+});
+
+test('sw: never reloads a login/challenge page or a loading tab; an answering page clears the dead mark', async () => {
+  const b = makeSw({ tabs: [{ id: 7, active: true, url: 'https://www.instagram.com/challenge/abc/' }], tabReply: deadPage, recoverReply: { action: 'recover' } });
+  await b.tick(); b.clock.t += 4 * 60000; await b.tick();
+  assert.ok(!paths(b).includes('/recover'));
+  assert.deepStrictEqual(b.reloads, []);
+  assert.ok(b.fetches.some((f) => /\/event$/.test(f.url) && /login\/challenge/.test(f.body.detail.message)));
+
+  const l = makeSw({ tabs: [{ id: 7, active: true, status: 'loading' }], tabReply: deadPage });
+  await l.tick();
+  assert.strictEqual(l.store.deadSince, undefined);
+
+  let dead = true;
+  const a = makeSw({ tabReply: (msg) => (msg.kind === 'status' && dead ? null : msg.kind === 'status' ? { visible: true } : { accepted: true }) });
+  await a.tick();
+  assert.strictEqual(a.store.deadSince, NOON);
+  dead = false; a.clock.t += 30000; await a.tick();
+  assert.strictEqual(a.store.deadSince, null);
+});
+
+test('sw: plan reloadExt reloads the extension and acts on nothing', async () => {
+  const s = makeSw({ plan: { action: 'scroll', waitMs: 40000, ceiling: 200, reloadExt: true } });
+  await s.tick();
+  assert.strictEqual(s.extReloads.length, 1);
+  assert.ok(!s.toTabs.some((t) => t.msg.kind === 'act'));
+});
+
+test('sw: a long wait pings the service every minute; a wake answer ends the wait', async () => {
+  const s = makeSw({ plan: { action: 'wait', waitMs: 3600000, ceiling: 200 } });
+  await s.tick();
+  const pings = () => paths(s).filter((p) => p === '/health').length;
+  const plans = () => paths(s).filter((p) => p === '/plan').length;
+  s.clock.t += 30000; await s.tick();
+  assert.strictEqual(pings(), 0); // the plan poll was contact
+  s.clock.t += 31000; await s.tick();
+  assert.strictEqual(pings(), 1);
+  assert.strictEqual(plans(), 1); // no wake: still waiting
+  s.clock.t += 30000; await s.tick();
+  assert.strictEqual(pings(), 1);
+
+  const w = makeSw({ plan: { action: 'wait', waitMs: 3600000, ceiling: 200 } });
+  await w.tick();
+  w.ctx.fetch = ((orig) => async (url, init) => (/\/health$/.test(url)
+    ? (w.fetches.push({ url, method: 'POST' }), { ok: true, status: 200, json: async () => ({ ok: true, wake: true }) })
+    : orig(url, init)))(w.ctx.fetch);
+  w.clock.t += 61000; await w.tick();
+  assert.deepStrictEqual(paths(w).filter((p) => p !== '/event'), ['/plan', '/health', '/plan']);
+});

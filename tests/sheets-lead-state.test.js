@@ -191,6 +191,22 @@ test('P9: Prospects written from recent posts + Sends; rewritten only on change'
   assert.strictEqual(r2.prospectsWritten, false);
 });
 
+test('P9: a Prospects tab without the later shortcode / posts columns is still written, without them', async () => {
+  const { sheet, deps } = prospectsSetup();
+  sheet.rows('Prospects')[0].splice(8);
+  const r = await syncLeadState(deps);
+  assert.strictEqual(r.prospectsWritten, true);
+  assert.deepStrictEqual(sheet.rows('Prospects')[1].slice(0, 2), ['engagers', 'fake_commenter']);
+});
+
+test('P9: a Prospects tab with shortcode, posts but no pic column is still written with the first two', async () => {
+  const { sheet, deps } = prospectsSetup();
+  sheet.rows('Prospects')[0].splice(10);
+  const r = await syncLeadState(deps);
+  assert.strictEqual(r.prospectsWritten, true);
+  assert.deepStrictEqual(sheet.rows('Prospects')[1].slice(8, 10), ['DxA', 1]);
+});
+
 test('P9: unusable following list -> Prospects not written', async () => {
   const { sheet, deps } = prospectsSetup('\n# nothing\n');
   const r = await syncLeadState(deps);
@@ -230,4 +246,11 @@ test('P9: the reader engage file feeds New followers and likers into Prospects',
   await syncLeadState(deps);
   const rows = sheet.rows('Prospects').slice(1).map((r) => [r[0], r[1], r[4]]);
   assert.deepStrictEqual(rows.filter((r) => r[1] !== 'fake_commenter'), [['followers', 'fake_newf', 'welcome'], ['engagers', 'fake_liker', 'killshot']]);
+});
+
+test('leadsEngagement (Edgar 2026-12-11): a Killshot gets its post\'s Leads generated (ledger) and Available leads (listed now)', () => {
+  const { leadsEngagement } = require('../03_sheet/sheets/lead-state');
+  const templates = [{ template_id: 'K1', kind: 'killshot', post_id: '1' }, { template_id: 'K2', kind: 'killshot', post_id: '1' }, { template_id: 'W', kind: 'welcome', post_id: '' }, { template_id: 'K3', kind: 'killshot', post_id: '' }];
+  const out = leadsEngagement(templates, [{ post_id: '1', shortcode: 'DxA' }], { DxA: ['a', 'b', 'c'] }, { DxA: ['c'] });
+  assert.deepStrictEqual(out, { K1: { engaged: 3, qualified: 1, scanned_at: '' }, K2: { engaged: 3, qualified: 1, scanned_at: '' } });
 });

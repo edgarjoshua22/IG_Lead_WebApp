@@ -26,7 +26,7 @@ function ticketRow(o) {
   return r;
 }
 
-async function harness({ tickets = [], exclude = [], following = ['someone_followed'], ingest, holdCfg, apiCfg, apiRunner, engage, apiSummary, scanCfg, dir: givenDir, clockT = T0 } = {}) {
+async function harness({ tickets = [], exclude = [], following = ['someone_followed'], ingest, holdCfg, apiCfg, apiRunner, engage, apiSummary, scanCfg, dir: givenDir, clockT = T0, launchChrome } = {}) {
   const dir = givenDir || fs.mkdtempSync(path.join(os.tmpdir(), 'reader-svc-'));
   const followingPath = path.join(dir, 'following.txt');
   if (following) fs.writeFileSync(followingPath, following.join('\n') + '\n');
@@ -40,7 +40,7 @@ async function harness({ tickets = [], exclude = [], following = ['someone_follo
   const store = createStore({ root: dir });
   const svc = await startService({
     port: 0, token: TOKEN, extensionOrigin: ORIGIN, client: sheet.client, clock: () => clock.t,
-    store, followingPath, ingest, rand: () => 0.5, apiRunner, engage: engage ? engage(dir) : undefined, apiSummary,
+    store, followingPath, ingest, rand: () => 0.5, apiRunner, launchChrome, engage: engage ? engage(dir) : undefined, apiSummary,
   });
   const port = svc.server.address().port;
   const call = (method, p, { body, headers, raw } = {}) => new Promise((resolve, reject) => {
@@ -1160,5 +1160,131 @@ test('ingestSoon (Meta webhook, 2026-12-09): at most one ingest + publish per 15
     assert.strictEqual(n, 2, '15 s after the last ingest: runs');
     h.clock.t += 1000; await h.svc.tick();
     assert.strictEqual(n, 2, 'one run for both captures');
+  } finally { await h.close(); }
+});
+
+test('reader mode (Config reader_mode, Edgar 2026-12-11): on reads outside the window, off pauses, auto is the window', async () => {
+  const NIGHT = Date.UTC(2026, 11, 2, 2, 0, 0); // 02:00 Dublin
+  const h = await harness({ clockT: NIGHT });
+  try {
+    const mode = (m) => { const rows = h.sheet.rows('Config'); const r = rows.find((x) => x[0] === 'reader_mode'); if (r) r[1] = m; else rows.push(['reader_mode', m, '']); };
+    const plan = async () => (await h.call('POST', '/plan', { body: {} })).json;
+    await h.svc.tick();
+    assert.strictEqual((await plan()).action, 'wait', 'auto: asleep at night');
+    mode('on'); h.clock.t += MIN; await h.svc.tick();
+    const p = await plan();
+    assert.notStrictEqual(p.action, 'wait', 'on: reads at night');
+    assert.strictEqual(p.force, true, 'the extension is told it may act outside the window');
+    mode('off'); h.clock.t = T0 + 2 * 86400000; await h.svc.tick();
+    assert.strictEqual((await plan()).action, 'wait', 'off: no reading inside the window');
+    mode('nonsense'); h.clock.t += MIN; await h.svc.tick();
+    assert.notStrictEqual((await plan()).action, 'wait', 'an unknown value is auto');
+  } finally { await h.close(); }
+});
+
+test('Read now (Config reader_read, Edgar 2026-12-11): the asked list is the next plan, at night too; never when Off', async () => {
+  const NIGHT = Date.UTC(2026, 11, 2, 2, 0, 0); // 02:00 Dublin
+  const E = require('../01_capture/instagram/reader/engage.js');
+  const h = await harness({ clockT: NIGHT, engage: (dir) => E.createEngage({ file: path.join(dir, 'engage.json'), postsFile: path.join(dir, 'recent.json') }) });
+  try {
+    const set = (k, v) => { const rows = h.sheet.rows('Config'); const r = rows.find((x) => x[0] === k); if (r) r[1] = v; else rows.push([k, v, '']); };
+    const plan = async () => (await h.call('POST', '/plan', { body: {} })).json;
+    await h.svc.tick();
+    assert.strictEqual((await plan()).action, 'wait', 'auto: asleep at night');
+    set('reader_read', `DxAsk0001|${h.clock.t}`); h.clock.t += MIN; await h.svc.tick();
+    const p = await plan();
+    assert.deepStrictEqual([p.action, p.target, p.force], ['likers', 'DxAsk0001', true]);
+    const cell = () => h.sheet.rows('Config').find((x) => x[0] === 'reader_read')[1];
+    const asked = cell();
+    await h.call('POST', '/event', { body: { type: 'action', detail: { kind: 'likers', target: 'DxAsk0001' } } });
+    h.clock.t += MIN; await h.svc.tick();
+    assert.strictEqual(cell(), `${asked}|reading`, 'the dashboard sees it reading');
+    await h.call('POST', '/people', { body: { list: 'likers', shortcode: 'DxAsk0001', source: 'nav', users: [{ username: 'fake_a', full_name: 'A' }, { username: 'fake_b', full_name: 'B' }] } });
+    h.clock.t += MIN; await h.svc.tick();
+    assert.strictEqual(cell(), `${asked}|done|2`);
+    set('reader_mode', 'off'); set('reader_read', `followers|${h.clock.t}`); h.clock.t += MIN; await h.svc.tick();
+    assert.strictEqual((await plan()).action, 'wait', 'off wins');
+  } finally { await h.close(); }
+});
+
+// ---------- self-recovery (2026-12-11) ----------
+
+test('/recover: grants a tab reload when an action would be allowed, counts it, one warn; not contact, so the stall still shows', async () => {
+  const h = await harness();
+  try {
+    const warns = () => h.log().filter((r) => r[2] === 'warn' && /^recover:/.test(r[3]));
+    await h.svc.tick();
+    let r = await h.call('POST', '/recover', { body: {} });
+    assert.strictEqual(r.json.action, 'recover');
+    assert.strictEqual(h.store.readState().used, 1);
+    assert.strictEqual(warns().length, 1);
+    h.clock.t += 14 * MIN;
+    r = await h.call('POST', '/recover', { body: {} });
+    assert.strictEqual(r.json.action, 'wait'); // 15 min apart at most
+    h.clock.t += 2 * MIN; await h.svc.tick();
+    assert.strictEqual(h.log().filter((x) => x[2] === 'error' && /stall/.test(x[3])).length, 1);
+    r = await h.call('POST', '/recover', { body: {} });
+    assert.strictEqual(r.json.action, 'recover');
+    assert.strictEqual(warns().length, 2);
+  } finally { await h.close(); }
+});
+
+test('/recover: never while paused, tripped, yielding to Claude, outside the window, or over the daily cap', async () => {
+  const h = await harness();
+  try {
+    const ask = async () => (await h.call('POST', '/recover', { body: {} })).json.action;
+    h.store.setPaused(true);
+    assert.strictEqual(await ask(), 'wait');
+    h.store.setPaused(false);
+    h.store.writeState(Object.assign(h.store.readState(), { yieldUntil: h.clock.t + 5 * MIN }));
+    assert.strictEqual(await ask(), 'wait');
+    h.store.writeState(Object.assign(h.store.readState(), { yieldUntil: null }));
+    for (let i = 0; i < 8; i++) { assert.strictEqual(await ask(), 'recover'); h.clock.t += 15 * MIN; }
+    assert.strictEqual(await ask(), 'wait'); // 8 a day
+    h.clock.t = Date.UTC(2026, 11, 2, 3, 0, 0); // next day, Dublin 03:00
+    assert.strictEqual(await ask(), 'wait');
+    h.clock.t = Date.UTC(2026, 11, 2, 12, 0, 0);
+    await h.call('POST', '/event', { body: { type: 'trip', detail: { reason: 'challenge' } } });
+    assert.strictEqual(await ask(), 'wait');
+  } finally { await h.close(); }
+});
+
+test('ctl reload-ext: the next /plan carries reloadExt once', async () => {
+  const h = await harness();
+  try {
+    ctl.run(['reload-ext'], { store: h.store, clock: () => h.clock.t, out: () => {} });
+    assert.strictEqual((await h.call('POST', '/plan', { body: {} })).json.reloadExt, true);
+    assert.strictEqual((await h.call('POST', '/plan', { body: {} })).json.reloadExt, undefined);
+  } finally { await h.close(); }
+});
+
+test('/health wake: true while a reload-ext is asked, false otherwise', async () => {
+  const h = await harness();
+  try {
+    assert.strictEqual((await h.call('POST', '/health', { body: {} })).json.wake, false);
+    h.store.askReloadExt();
+    assert.strictEqual((await h.call('POST', '/health', { body: {} })).json.wake, true);
+    await h.call('POST', '/plan', { body: {} }); // delivered
+    assert.strictEqual((await h.call('GET', '/health')).json.wake, false);
+  } finally { await h.close(); }
+});
+
+test('stall with Chrome not running: starts it once an hour at most, counts one action, one warn row', async () => {
+  let calls = 0; let running = false;
+  const h = await harness({ launchChrome: async () => { calls++; if (running) return false; running = true; return true; } });
+  try {
+    await h.svc.tick();
+    h.clock.t += 14 * MIN; await h.svc.tick();
+    assert.strictEqual(calls, 0); // no stall yet
+    h.clock.t += 2 * MIN; await h.svc.tick();
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(h.store.readState().used, 1);
+    assert.strictEqual(h.log().filter((r) => r[2] === 'warn' && /Chrome was not running/.test(r[3])).length, 1);
+    for (let i = 0; i < 30; i++) { h.clock.t += MIN; await h.svc.tick(); }
+    assert.strictEqual(calls, 1); // an hour apart
+    h.clock.t += 30 * MIN; await h.svc.tick();
+    assert.strictEqual(calls, 2); // Chrome runs now: nothing started, nothing logged
+    assert.strictEqual(h.store.readState().used, 1);
+    assert.strictEqual(h.log().filter((r) => r[2] === 'warn' && /Chrome was not running/.test(r[3])).length, 1);
   } finally { await h.close(); }
 });

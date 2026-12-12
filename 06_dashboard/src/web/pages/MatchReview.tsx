@@ -33,7 +33,7 @@ export function MatchReviewPage() {
   return (
     <div className="pb-28">
       <NavBar back={{ to: '/admin/health', label: 'Health' }} title="Match Review" />
-      <div className="px-safe pt-4">
+      <div className="px-safe pt-4 lg:max-w-[760px]">
         {err && <Banner tone="bad">{err}</Banner>}
         {!d && !err && <Loading />}
         {d && !d.ready && <Banner tone="warn">The MatchReview tab is not set up yet. Nothing to review here until the PC publishes it.</Banner>}

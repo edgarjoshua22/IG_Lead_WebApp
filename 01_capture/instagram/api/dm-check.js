@@ -6,6 +6,7 @@
 // stores the whole chat and the Prospects builder sees every message she sent. State: {complete, after, convs
 // {username: conversation id}, checked {username: ms}}.
 const fs = require('node:fs');
+const { renameSync } = require('../../../_shared/lib/rename.js');
 const path = require('node:path');
 const { MetaStop } = require('./graph');
 const { MSG_FIELDS, writeCapture, otherHandle } = require('./poll');
@@ -22,7 +23,7 @@ function save(file, st) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(st));
-  fs.renameSync(tmp, file);
+  renameSync(tmp, file);
 }
 
 // pairs: [[username, conversation id]] from the DM poll.

@@ -78,8 +78,9 @@ function ChartCard({ title, sub, total, unit, points, axis, front }: { title: st
       </div>
       <div className="relative mt-auto">
         {s && sel !== null && (
-          <div className="absolute -top-8 -translate-x-1/2 bg-white text-ink text-[13px] font-semibold px-2.5 py-1 rounded-[9px] whitespace-nowrap pointer-events-none z-10"
-            style={{ left: `${((s.x + s.w / 2) / W) * 100}%` }}>
+          // Shifted by the same share as its spot, so a bar near either edge keeps its label inside the card.
+          <div className="absolute -top-8 bg-white text-ink text-[13px] font-semibold px-2.5 py-1 rounded-[9px] whitespace-nowrap pointer-events-none z-10"
+            style={{ left: `${((s.x + s.w / 2) / W) * 100}%`, transform: `translateX(-${((s.x + s.w / 2) / W) * 100}%)` }}>
             {points[sel].label}: {s.counted ? points[sel].value : 'not counted'}
           </div>
         )}

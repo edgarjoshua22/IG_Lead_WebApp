@@ -55,9 +55,10 @@ function createGraph({ tokenFile, stateFile, usageFile, fetch = globalThis.fetch
     const q = new URLSearchParams({ ...params, access_token: token() });
     const url = `${BASE}${p}?${q}`;
     let res;
-    try { res = await fetch(url); } catch (e1) {
+    // A hung connection counts as a network error after 60 s (2026-12-12); the body read shares the same deadline.
+    try { res = await fetch(url, { signal: AbortSignal.timeout(60000) }); } catch (e1) {
       await sleep(NET_RETRY_MS);
-      try { res = await fetch(url); } catch (e2) { throw new Error('meta network: ' + scrub(e2 && e2.message).slice(0, 200)); }
+      try { res = await fetch(url, { signal: AbortSignal.timeout(60000) }); } catch (e2) { throw new Error('meta network: ' + scrub(e2 && e2.message).slice(0, 200)); }
     }
     sincePause += 1;
     const text = await res.text();

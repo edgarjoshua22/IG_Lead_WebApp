@@ -192,3 +192,10 @@ test('a 429 with Retry-After 0 cannot spin: each retry waits at least 1 s and th
   await assert.rejects(client.get('A1'), (e) => e.status === 429);
   assert.ok(sleeps.every((ms) => ms >= 1000) && sum(sleeps) <= 70000);
 });
+
+test('every request carries a deadline, so a hung connection cannot freeze the caller (2026-12-12)', async () => {
+  const { client, calls } = mk([res(200, { values: [] })]);
+  await client.get('A1');
+  assert.ok(calls[0].opts.signal instanceof AbortSignal);
+  assert.strictEqual(calls[0].opts.signal.aborted, false);
+});

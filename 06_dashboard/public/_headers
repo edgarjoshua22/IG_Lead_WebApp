@@ -1,0 +1,11 @@
+# Security headers for every page and file (Front-End-Checklist review, 2026-12-13). /api, /auth and /hook are
+# answered by the Worker and do not get these. CSP: only our own scripts (the splash marks are a file, splash-boot.js);
+# inline styles stay allowed (React style props); Instagram only as the post embed frame. Pictures and videos come
+# through our own /api proxies.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-src https://www.instagram.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

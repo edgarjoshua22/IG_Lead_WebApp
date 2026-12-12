@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CRM loaders: pick one</title>
+<style>
+  /* Demo only (not shipped): the small loader options for Edgar to choose from (2026-12-11). */
+  :root { --brand: #fcdc61; --ink: #1a1712; --page: #fff0c9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; background: #f6efe0; color: var(--ink); }
+  h1 { font-size: 22px; margin: 24px 20px 4px; }
+  p.sub { margin: 0 20px 20px; color: #5f5747; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; padding: 0 20px 40px; }
+  .opt { border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.05), 0 10px 24px -16px rgba(0,0,0,.3); }
+  .opt h2 { margin: 0; padding: 12px 16px 2px; font-size: 16px; }
+  .opt p { margin: 0; padding: 0 16px 12px; color: #5f5747; font-size: 13px; }
+  .stage { display: grid; grid-template-columns: 1fr 1fr; }
+  .stage > div { height: 150px; display: grid; place-items: center; }
+  .light { background: var(--page); }
+  .dark { background: linear-gradient(180deg, #1a1712 0%, #100e0b 100%); }
+  .logo { display: block; width: 56px; height: auto; }
+
+  /* A: today's */
+  .a { display: inline-flex; padding: 10px 12px; border-radius: 14px; background: #a6a6a6; animation: breathe 1400ms ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.96); opacity: .82; } }
+
+  /* shared ink tile */
+  .tile { position: relative; display: inline-flex; padding: 11px 13px; border-radius: 14px; background: var(--ink); box-shadow: 0 0 0 1px rgba(255,240,201,.08), 0 8px 20px -10px rgba(0,0,0,.6); }
+
+  /* B: gold sweep across the logo */
+  .b .shine { position: absolute; inset: 11px 13px; -webkit-mask: url(/logo-mark.svg) center / contain no-repeat; mask: url(/logo-mark.svg) center / contain no-repeat;
+    background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.95) 50%, transparent 65%) 0 0 / 300% 100%; animation: sweep 1600ms ease-in-out infinite; }
+  @keyframes sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+
+  /* C: wipe reveal, left to right */
+  .c .logo { animation: wipe 1600ms cubic-bezier(.6,0,.2,1) infinite; }
+  @keyframes wipe { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 55% { clip-path: inset(0 0 0 0); opacity: 1; } 85% { clip-path: inset(0 0 0 0); opacity: 0; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+
+  /* D: gold underline running under the logo (the page titles' accent bar) */
+  .d { flex-direction: column; align-items: center; gap: 9px; }
+  .d .bar { width: 56px; height: 3px; border-radius: 3px; background: rgba(252,220,97,.18); overflow: hidden; position: relative; }
+  .d .bar::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 3px; background: var(--brand); animation: run 1100ms cubic-bezier(.5,0,.5,1) infinite; }
+  @keyframes run { from { left: -40%; } to { left: 100%; } }
+
+  /* E: speed lines (the stripes of the CRM F), no logo */
+  .e { display: inline-flex; flex-direction: column; gap: 5px; }
+  .e i { display: block; height: 5px; width: 44px; border-radius: 5px; background: var(--brand); transform-origin: left; animation: stretch 1100ms cubic-bezier(.5,0,.3,1) infinite; }
+  .e i:nth-child(2) { animation-delay: 120ms; width: 36px; }
+  .e i:nth-child(3) { animation-delay: 240ms; width: 28px; }
+  .light .e i { background: var(--ink); }
+  .light .e i:first-child { background: #e7b900; }
+  @keyframes stretch { 0%, 100% { transform: scaleX(.25); opacity: .5; } 45% { transform: scaleX(1); opacity: 1; } }
+
+  /* F: gold arc orbiting a round badge */
+  .f { position: relative; width: 72px; height: 72px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .f .logo { width: 44px; }
+  .f::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--brand); border-right-color: rgba(252,220,97,.35); animation: orbit 900ms linear infinite; }
+  @keyframes orbit { to { transform: rotate(360deg); } }
+
+  /* G: gold ring pulsing out of a round badge */
+  .g { position: relative; width: 72px; height: 72px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .g .logo { width: 44px; }
+  .g::before, .g::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--brand); animation: ring 1600ms ease-out infinite; }
+  .g::after { animation-delay: 800ms; }
+  @keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.6); opacity: 0; } }
+
+  /* H: three gold dots in the CRM yellow, iOS-style bounce under the logo */
+  .h { flex-direction: column; align-items: center; gap: 10px; }
+  .h .dots { display: flex; gap: 6px; }
+  .h .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); animation: hop 900ms ease-in-out infinite; }
+  .h .dots i:nth-child(2) { animation-delay: 150ms; } .h .dots i:nth-child(3) { animation-delay: 300ms; }
+  @keyframes hop { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-6px); opacity: 1; } }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+  <h1>CRM loaders: pick one</h1>
+  <p class="sub">The small loader that shows while a page or a card fetches. Each option in light mode (left) and dark mode (right). Tell me the letter.</p>
+  <div class="grid">
+    <section class="opt"><h2>A · Today's (for comparison)</h2><p>Grey tile, the logo breathes.</p>
+      <div class="stage"><div class="light"><span class="a"><img class="logo" src="/logo-mark.svg" alt=""></span></div><div class="dark"><span class="a"><img class="logo" src="/logo-mark.svg" alt=""></span></div></div></section>
+    <section class="opt"><h2>B · Gold shine</h2><p>Dark tile, a light sweeps across the logo.</p>
+      <div class="stage"><div class="light"><span class="tile b"><img class="logo" src="/logo-mark.svg" alt=""><span class="shine"></span></span></div><div class="dark"><span class="tile b"><img class="logo" src="/logo-mark.svg" alt=""><span class="shine"></span></span></div></div></section>
+    <section class="opt"><h2>C · Write-on</h2><p>The logo draws in left to right, then fades and starts again.</p>
+      <div class="stage"><div class="light"><span class="tile c"><img class="logo" src="/logo-mark.svg" alt=""></span></div><div class="dark"><span class="tile c"><img class="logo" src="/logo-mark.svg" alt=""></span></div></div></section>
+    <section class="opt"><h2>D · Gold bar</h2><p>The page titles' yellow bar runs under the logo.</p>
+      <div class="stage"><div class="light"><span class="tile d"><img class="logo" src="/logo-mark.svg" alt=""><span class="bar"></span></span></div><div class="dark"><span class="tile d"><img class="logo" src="/logo-mark.svg" alt=""><span class="bar"></span></span></div></div></section>
+    <section class="opt"><h2>E · Speed lines</h2><p>The three stripes of the CRM "F" stretch in turn. Small enough for buttons too.</p>
+      <div class="stage"><div class="light"><span class="e"><i></i><i></i><i></i></span></div><div class="dark"><span class="e"><i></i><i></i><i></i></span></div></div></section>
+    <section class="opt"><h2>F · Gold orbit</h2><p>Round dark badge, a gold arc circles it.</p>
+      <div class="stage"><div class="light"><span class="f"><img class="logo" src="/logo-mark.svg" alt=""></span></div><div class="dark"><span class="f"><img class="logo" src="/logo-mark.svg" alt=""></span></div></div></section>
+    <section class="opt"><h2>G · Gold pulse</h2><p>Round dark badge, gold rings ripple out.</p>
+      <div class="stage"><div class="light"><span class="g"><img class="logo" src="/logo-mark.svg" alt=""></span></div><div class="dark"><span class="g"><img class="logo" src="/logo-mark.svg" alt=""></span></div></div></section>
+    <section class="opt"><h2>H · Gold dots</h2><p>Dark tile, three yellow dots hop under the logo.</p>
+      <div class="stage"><div class="light"><span class="tile h"><img class="logo" src="/logo-mark.svg" alt=""><span class="dots"><i></i><i></i><i></i></span></span></div><div class="dark"><span class="tile h"><img class="logo" src="/logo-mark.svg" alt=""><span class="dots"><i></i><i></i><i></i></span></span></div></div></section>
+  </div>
+</body>
+</html>

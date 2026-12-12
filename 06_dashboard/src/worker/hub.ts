@@ -12,4 +12,7 @@ export class LiveHub extends DurableObject {
   async list(n: number) { const s = await this.load(); return { seq: s.seq, events: after(s, n) }; }
   async seq() { return (await this.load()).seq; }
   async sent(fromMs: number) { return sentSince(await this.load(), fromMs); }
+  // Sign-out times per email (app.ts /auth/logout): sessions issued at or before it are refused.
+  async signOut(email: string, at: number) { await this.ctx.storage.put(`out:${email}`, at); }
+  async signedOutAt(email: string) { return (await this.ctx.storage.get<number>(`out:${email}`)) || 0; }
 }

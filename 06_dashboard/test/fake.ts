@@ -96,7 +96,7 @@ export function baseTabs(): Record<string, unknown[][]> {
     Exclude: [['handle', 'reason', 'added_on'], ['ex_a', 'manual', '2026-11-01']],
     Following: [S.NEW_TABS.Following.slice(), ['fol_a', st(D)], ['someone_else', st(D)]],
     Users: [S.NEW_TABS.Users.slice(), ['owner@example.com', 'Owner', 'owner', true], ['admin@example.com', 'Admin', 'admin', true], ['gone@example.com', 'Gone', 'admin', false]],
-    Config: [['SETTING', 'VALUE', 'NOTES'], ['wa_paused', false, ''], ['retry_brief_requested', false, ''], ['lead_state_synced_at', '2026-12-02 11:55:00', ''], ['brief_last_good_at', '', ''], ['recompute_requested', false, ''], ['actions_seen_rows', '', ''], ['scan_requested', '', ''], ['scan_done', '', '']],
+    Config: [['SETTING', 'VALUE', 'NOTES'], ['wa_paused', false, ''], ['retry_brief_requested', false, ''], ['lead_state_synced_at', '2026-12-02 11:55:00', ''], ['brief_last_good_at', '', ''], ['recompute_requested', false, ''], ['actions_seen_rows', '', ''], ['scan_requested', '', ''], ['scan_done', '', ''], ['reader_mode', 'auto', ''], ['reader_read', '', '']],
     Outbox: [S.NEW_TABS.Outbox.slice(),
       ['brief-2026-12-02-063000', st(5.5 * 3600_000), 'brief', 'coach', 'Good morning Coach!', 'pending', '', '', '', ''],
       ['outbounds-2026-12-01-230000', st(13 * 3600_000), 'outbounds', 'coach', 'Outbounds text', 'sending', '', '', '', ''],

@@ -27,7 +27,8 @@ const NOTICES = {
   endShiftFailed: (f) => `End-shift for ${f.day} failed (${f.reason}). Run it by hand.`,
   endShiftMissed: (f) => `End-shift for ${f.day} did not run (PC was off). Run it by hand with --date ${f.day}.`,
   shiftEndsBad: (f) => `Config shift_ends is unreadable (${f.error}), so end-shift will not run by itself.`,
-  weekReady: (f) => `Week ${f.label} is counted. Type /weekly.`,
+  alertsStopped: () => 'The Sheet alerts have not checked for 30+ min, so an outage would go unnoticed. Apps Script editor → Triggers: is alertCheck there and not failing?',
+  weekReady: (f) => `Week ${f.label} is counted. The script comes Friday 08:00 PHT (or type /weekly).`,
   weekNotCounted: (f) => `Thursday isn't counted yet, so /weekly would show it as not counted (week ${f.label}).`,
 };
 

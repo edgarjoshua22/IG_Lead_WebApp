@@ -4,6 +4,7 @@
 //   node 04_whatsapp/whatsapp/gate.js approve <kind> [--sheet test|live]     (run by the controller after Edgar's OK; default test)
 // Approvals are per sheet (gate-approved.<sheet>.json): an approval given on the test sheet never counts on live.
 const fs = require('node:fs');
+const { renameSync } = require('../../_shared/lib/rename.js');
 const path = require('node:path');
 const cp = require('node:child_process');
 const paths = require('../../_shared/lib/paths.js');
@@ -48,7 +49,7 @@ function writeApproved(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(obj) + '\n');
-  fs.renameSync(tmp, file);
+  renameSync(tmp, file);
 }
 
 const isApproved = (kind, { sheet = 'test', file = approvedFile(sheet) } = {}) => readApproved(file)[kind] === true;

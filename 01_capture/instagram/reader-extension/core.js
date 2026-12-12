@@ -133,7 +133,8 @@
     const gap = () => gapMs(rnd());
     if (state.paused) return { action: 'wait', waitMs: gap() };
     if (state.tripped) return { action: 'wait', waitMs: RETRY_WAIT_MS };
-    if (!inActiveWindow(nowMs)) return { action: 'wait', waitMs: untilNextWindow(nowMs) };
+    // state.force: the dashboard's reader mode On (Edgar 2026-12-11) reads outside the window; nothing else changes.
+    if (!state.force && !inActiveWindow(nowMs)) return { action: 'wait', waitMs: untilNextWindow(nowMs) };
     const readerCap = Number.isFinite(state.readerCap) ? state.readerCap : readerCapFor(state.ceiling);
     if (state.used >= state.ceiling || state.used >= readerCap) return { action: 'wait', waitMs: RETRY_WAIT_MS };
     // Phase 9: with state.inboxCap the share splits: inbox work first (up to inboxCap), then state.engage (a

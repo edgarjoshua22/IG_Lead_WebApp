@@ -32,3 +32,11 @@ test('phone + a chat link + the handle: opens the profile (the app ignores chat 
   assert.deepStrictEqual(igLink(THREAD, PC, 'fake.user_1'), { href: THREAD, target: '_blank' });
   assert.deepStrictEqual(igLink(THREAD, IPHONE, 'bad handle!'), { href: THREAD }, 'no usable handle: unchanged');
 });
+
+test('dmLink (Edgar 2026-12-11): Welcome on a phone opens the chat with that person in the app; a bad handle opens nothing', async () => {
+  const { dmLink } = await import('../src/web/iglink.ts');
+  assert.strictEqual(dmLink('fake.user_1', ANDROID)!.href, `intent://ig.me/m/fake.user_1#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=${encodeURIComponent('https://ig.me/m/fake.user_1')};end`);
+  assert.deepStrictEqual(dmLink('fake.user_1', IPHONE), { href: 'https://ig.me/m/fake.user_1' });
+  assert.deepStrictEqual(dmLink('fake.user_1', PC), { href: 'https://ig.me/m/fake.user_1', target: '_blank' });
+  assert.strictEqual(dmLink('bad/handle', IPHONE), null);
+});

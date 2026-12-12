@@ -55,6 +55,17 @@
   const REDIRECT_RX = /^\/challenge\/|^\/accounts\/login|^\/accounts\/suspended|^\/checkpoint/;
   const BANNER_RX = /Try again later|Something went wrong|We restrict certain activity|Please wait a few minutes|temporarily blocked|unusual activity/i;
   const GRAPHQL_RX = /\/api\/graphql/;
+  // During a likers action any graphql endpoint is read (2026-12-11 "engage jam": the likers list sometimes gave no
+  // capture); a reply without likers_connection is dropped by parsePeople. likersRun also notes the query names seen,
+  // so a jam says what Instagram did instead.
+  const ANY_GQL_RX = /\/(?:api\/)?graphql(?:\/query)?\b/;
+  const QUERY_NAME_RX = /([A-Z][A-Za-z0-9]{3,80}(?:Query|Mutation))/;
+  let likersRun = null;
+  function noteLikersReq(u, named) {
+    if (!likersRun || likersRun.seen.length >= 8) return;
+    const m = QUERY_NAME_RX.exec(named || '');
+    likersRun.seen.push(m ? m[1] : String(u).replace(/^https?:\/\/[^/]+/, '').split('?')[0].slice(0, 40));
+  }
   const THREAD_RX = /IGDThreadDetailQuery/;
   const FBID_RX = /^\d{5,25}$/;
   const READ_KEY_RX = /read|seen|unread/i;
@@ -128,8 +139,10 @@
     }
     if (!j || typeof j !== 'object') return null;
     const name = (v) => (typeof v === 'string' ? v : '');
+    // the profile picture the page already shows (a signed CDN link; the service keeps only CDN hosts)
+    const pic = (u) => (typeof u.profile_pic_url === 'string' ? { pic: u.profile_pic_url } : {});
     if (Array.isArray(j.users)) {
-      return { list: 'followers', users: j.users.filter((u) => u && typeof u.username === 'string').map((u) => ({ username: u.username, full_name: name(u.full_name) })) };
+      return { list: 'followers', users: j.users.filter((u) => u && typeof u.username === 'string').map((u) => ({ username: u.username, full_name: name(u.full_name), ...pic(u) })) };
     }
     const lc = j.data && j.data.fetch__XDTMediaDict && j.data.fetch__XDTMediaDict.likers_connection;
     if (lc && Array.isArray(lc.edges)) {
@@ -137,7 +150,7 @@
       for (const e of lc.edges) {
         const n = e && e.node;
         if (!n || typeof n.username !== 'string') continue;
-        users.push({ username: n.username, full_name: name(n.full_name), follows: !!(n.friendship_status && n.friendship_status.followed_by === true) });
+        users.push({ username: n.username, full_name: name(n.full_name), follows: !!(n.friendship_status && n.friendship_status.followed_by === true), ...pic(n) });
       }
       return { list: 'likers', users };
     }
@@ -241,7 +254,7 @@
       const path = location.pathname;
       let shortcode = null;
       if (p.list === 'followers' && path.indexOf('/' + OWNER + '/') !== 0) return;
-      if (p.list === 'likers') { const m = LIKED_BY_PATH_RX.exec(path); if (!m) return; shortcode = m[1]; }
+      if (p.list === 'likers') { const m = LIKED_BY_PATH_RX.exec(path); if (!m) return; shortcode = m[1]; if (likersRun && likersRun.target === shortcode) likersRun.got = true; }
       const src = source === 'escroll' ? 'scroll' : 'nav';
       for (let i = 0; i < p.users.length; i += PEOPLE_CHUNK) {
         const people = { list: p.list, source: src, users: p.users.slice(i, i + PEOPLE_CHUNK) };
@@ -274,9 +287,10 @@
         try {
           const u = typeof i === 'string' ? i : (i && i.url) || String(i);
           const named = bodyText(o && o.body) + ' ' + headerName(o && o.headers) + ' ' + headerName(i && i.headers);
+          if (likersRun && ANY_GQL_RX.test(u)) noteLikersReq(u, named);
           if (GRAPHQL_RX.test(u) && THREAD_RX.test(named)) {
             p.then((r) => r.clone().text()).then(keep, () => {});
-          } else if (FOLLOWERS_URL_RX.test(u) || (GRAPHQL_RX.test(u) && LIKERS_RX.test(named))) {
+          } else if (FOLLOWERS_URL_RX.test(u) || (GRAPHQL_RX.test(u) && LIKERS_RX.test(named)) || (likersRun && ANY_GQL_RX.test(u))) {
             p.then((r) => r.clone().text()).then(keepPeople, () => {});
           }
         } catch (e) { /* ignore */ }
@@ -297,7 +311,8 @@
         try {
           const u = String(this.__crmU || '');
           const named = bodyText(b) + ' ' + (this.__crmN || '');
-          const people = FOLLOWERS_URL_RX.test(u) || (GRAPHQL_RX.test(u) && LIKERS_RX.test(named));
+          if (likersRun && ANY_GQL_RX.test(u)) noteLikersReq(u, named);
+          const people = FOLLOWERS_URL_RX.test(u) || (GRAPHQL_RX.test(u) && LIKERS_RX.test(named)) || (!!likersRun && ANY_GQL_RX.test(u) && !THREAD_RX.test(named));
           if (people || (GRAPHQL_RX.test(u) && THREAD_RX.test(named))) {
             const x = this;
             const fn = people ? keepPeople : keep;
@@ -391,16 +406,31 @@
   }
 
   // Likers (2026-12-09): open the post in the page, then its likes link, as a person does; the dialog's reply is read.
-  async function doLikers(target) {
-    history.pushState({}, '', '/p/' + target + '/');
-    dispatchEvent(new PopStateEvent('popstate'));
-    let link = null;
-    for (let i = 0; i < 16 && !link; i++) { await sleep(500); link = document.querySelector('a[href="/p/' + target + '/liked_by/"]'); }
-    if (!link) return { acted: true, kind: 'likers', ok: false, error: 'no likes link' };
-    await sleep(700 + Math.floor(Math.random() * 1300));
-    link.click();
-    await sleep(OPEN_WAIT_MS);
-    return { acted: true, kind: 'likers', ok: true };
+  // Likers (2026-12-12): a full load of the post, then its likes link once the fresh page is up. An in-page open
+  // (pushState) let Instagram show a list it already had in memory with no request at all ("dialog open, seen: none"),
+  // so nothing could be captured. The load and the click are one counted action, as a person opening the post.
+  const LIKERS_CLICK = 'crm_likers_click';
+  function doLikers(target) {
+    try { sessionStorage.setItem(LIKERS_CLICK, JSON.stringify({ target, at: Date.now() })); } catch (e) {
+      return { acted: false, kind: 'likers', reason: 'error', detail: 'session storage unavailable' };
+    }
+    return doReload('likers', '/p/' + target + '/');
+  }
+  // After that load: click the likes link (no new count). A miss is left to the service's jam check.
+  async function likersAfterLoad() {
+    let p = null;
+    try { p = JSON.parse(sessionStorage.getItem(LIKERS_CLICK) || 'null'); sessionStorage.removeItem(LIKERS_CLICK); } catch (e) { p = null; }
+    if (!p || !SHORTCODE_RX.test(String(p.target)) || !(Date.now() - p.at < 60000) || location.pathname !== '/p/' + p.target + '/') return;
+    likersRun = { target: p.target, got: false, seen: [] };
+    try {
+      let link = null;
+      for (let i = 0; i < 20 && !link; i++) { await sleep(500); link = document.querySelector('a[href="/p/' + p.target + '/liked_by/"]'); }
+      if (!link) return;
+      await sleep(700 + Math.floor(Math.random() * 1300));
+      likersRun.seen = [];
+      link.click();
+      await sleep(OPEN_WAIT_MS + 3000);
+    } finally { likersRun = null; }
   }
 
   async function doOpen(key, id) {
@@ -462,6 +492,8 @@
       const u = { username: m[1], full_name: '', follows: label === 'Following' };
       const at = followedAt(r.innerText, now);
       if (Number.isFinite(at)) u.followed_at = at;
+      const img = r.querySelector('img[src^="https://"]');
+      if (img) u.pic = img.getAttribute('src');
       users.push(u);
     }
     return users;
@@ -484,6 +516,12 @@
     let users = [];
     for (let i = 0; i < 20 && !users.length; i++) { await sleep(500); users = readFollowRows(); }
     for (let i = 0; i < users.length; i += PEOPLE_CHUNK) up({ kind: 'people', people: { list: 'followers', source: 'nav', users: users.slice(i, i + PEOPLE_CHUNK) } });
+    // No rows: say what the page looked like, so the daily jam can be traced (logged once an hour by the service worker).
+    if (!users.length) {
+      let buttons = 0;
+      try { for (const b of document.querySelectorAll('button')) if (/^(Follow Back|Following)$/.test(String(b.innerText || '').trim())) buttons += 1; } catch (e) { /* none */ }
+      return { acted: true, kind: 'followers', rows: 0, error: `follows pane empty (page ${document.visibilityState}, ${buttons} follow buttons, ${String(document.body && document.body.innerText || '').includes('started following you') ? 'rows text' : 'no rows text'})` };
+    }
     return { acted: true, kind: 'followers', rows: users.length };
   }
 
@@ -548,7 +586,7 @@
         if (kind === 'scroll') { await scrollStep(list); return { acted: true, kind }; }
         if (kind === 'escroll') { await scrollStep(dlist); return { acted: true, kind }; }
         if (kind === 'followers') return await readFollowsPane();
-        if (kind === 'likers') return await doLikers(target);
+        if (kind === 'likers') return doLikers(target);
         return doOpen(key, id);
       });
     } catch (e) {
@@ -564,6 +602,7 @@
     try { boxed = sessionStorage.getItem(OUTBOX); if (boxed) sessionStorage.removeItem(OUTBOX); } catch (e) { boxed = null; }
     if (boxed) { try { up({ kind: 'result', result: JSON.parse(boxed) }); } catch (e) { /* ignore */ } }
     while (outQ.length) window.postMessage(outQ.shift(), location.origin);
+    likersAfterLoad().catch(() => {});
   }
 
   window.addEventListener('message', (e) => {

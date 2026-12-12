@@ -7,6 +7,8 @@ const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const MAX_ATTEMPTS = 5;
 const QUOTA_BUDGET_MS = 70000;
 const RETRY_AFTER_CAP_MS = 60000;
+// A hung connection rejects after this (an abort is a network error: a GET retries, a POST surfaces). 2026-12-12.
+const REQUEST_TIMEOUT_MS = 60000;
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -20,7 +22,7 @@ function createClient({ sheetId, fetchImpl = globalThis.fetch, tokenProvider, sl
       const token = await tokenProvider(force ? { force: true } : undefined);
       force = false;
       const headers = { Authorization: `Bearer ${token}` };
-      const opts = { method, headers };
+      const opts = { method, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
       if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);

@@ -11,7 +11,7 @@ test('Phase 7 notice texts are exact', () => {
   assert.equal(notice('shiftEndsBad', { error: 'bad token "Thu 8pm"' }),
     'Config shift_ends is unreadable (bad token "Thu 8pm"), so end-shift will not run by itself.');
   assert.equal(notice('weekReady', { label: 'Fri 27 Nov – Thu 3 Dec' }),
-    'Week Fri 27 Nov – Thu 3 Dec is counted. Type /weekly.');
+    'Week Fri 27 Nov – Thu 3 Dec is counted. The script comes Friday 08:00 PHT (or type /weekly).');
   assert.equal(notice('weekNotCounted', { label: 'Fri 27 Nov – Thu 3 Dec' }),
     "Thursday isn't counted yet, so /weekly would show it as not counted (week Fri 27 Nov – Thu 3 Dec).");
 });

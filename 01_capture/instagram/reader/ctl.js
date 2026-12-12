@@ -1,12 +1,13 @@
 'use strict';
-// Reader control: node 01_capture/instagram/reader/ctl.js status | pause [minutes] | resume | ceiling
+// Reader control: node 01_capture/instagram/reader/ctl.js status | pause [minutes] | resume | ceiling | reload-ext
+// reload-ext: the Chrome extension reloads itself from disk at its next plan poll (Edgar's OK needed, AGENTS.md).
 // pause <minutes> lifts itself after that many minutes; a bare pause lasts until resume.
 // Works on the local files only (state.json, pause file) via store.js; the service need not be running.
 const fs = require('node:fs');
 const core = require('./core.js');
 const { createStore } = require('./store.js');
 
-const USAGE = 'usage: ctl.js status | pause [minutes] | resume | ceiling';
+const USAGE = 'usage: ctl.js status | pause [minutes] | resume | ceiling | reload-ext';
 
 // Phase 8: one line on the Meta API reader from its local state file (the mode itself lives in the Sheet's Config).
 function apiLine(file, now) {
@@ -39,6 +40,11 @@ function run(argv, { store = createStore(), clock = Date.now, out = console.log,
     return;
   }
   if (cmd === 'resume') { store.setPaused(false); out('reader resumed'); return; }
+  if (cmd === 'reload-ext') {
+    store.askReloadExt();
+    out('extension reload asked; it happens at the next plan poll (the Instagram page must be answering)');
+    return;
+  }
   if (cmd === 'status') {
     const contact = st.lastContactAt ? `${Math.round((now - st.lastContactAt) / 60000)} min ago` : 'never';
     const p = store.pauseInfo(now);

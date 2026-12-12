@@ -933,5 +933,24 @@ test('Phase 7: on Friday morning the service sends the weekly ready notice from 
   const c = buildSetup({ now: Date.parse('2026-12-04T07:10:00Z'), rows: [brief], extraTabs: { DailyCounts } });
   await c.svc.tick();
   const n = await notices(c.sheet);
-  assert.ok(n.includes('Week Fri 27 Nov – Thu 3 Dec is counted. Type /weekly.'), JSON.stringify(n));
+  assert.ok(n.includes('Week Fri 27 Nov – Thu 3 Dec is counted. The script comes Friday 08:00 PHT (or type /weekly).'), JSON.stringify(n));
+});
+
+test('acquireLockWaiting: waits while the old process still holds the lock, then takes it; other errors throw at once', async () => {
+  const { acquireLockWaiting } = require('../04_whatsapp/whatsapp/service.js');
+  let n = 0;
+  const take = () => { n++; if (n < 3) throw new Error('another WhatsApp service is running (pid 1)'); return 'release'; };
+  assert.strictEqual(await acquireLockWaiting('x', { take, stepMs: 1 }), 'release');
+  assert.strictEqual(n, 3);
+  await assert.rejects(acquireLockWaiting('x', { take: () => { throw new Error('another WhatsApp service is running (pid 2)'); }, waitMs: 5, stepMs: 1 }), /pid 2/);
+  await assert.rejects(acquireLockWaiting('x', { take: () => { throw new Error('EACCES'); }, stepMs: 1 }), /EACCES/);
+});
+
+test('alertsStopped: only with alerts on and a stamp older than 30 min (2026-12-13)', () => {
+  const { alertsStopped } = require('../04_whatsapp/whatsapp/service.js');
+  const now = Date.UTC(2026, 11, 13, 12, 0);
+  assert.strictEqual(alertsStopped({ alerts_enabled: true, alert_checked_at: now - 31 * 60000 }, now), true);
+  assert.strictEqual(alertsStopped({ alerts_enabled: true, alert_checked_at: now - 10 * 60000 }, now), false);
+  assert.strictEqual(alertsStopped({ alerts_enabled: true, alert_checked_at: 0 }, now), false, 'never stamped yet');
+  assert.strictEqual(alertsStopped({ alerts_enabled: false, alert_checked_at: now - 99 * 60000 }, now), false);
 });
