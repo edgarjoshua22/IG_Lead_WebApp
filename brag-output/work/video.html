@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/v/app.css">
+<style>
+*,*::before,*::after{animation:none!important;transition:none!important}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#1a1712}
+.sc{position:absolute;inset:0;overflow:hidden;display:none}
+.ink{background:#1a1712;color:#fff}.yel{background:#fcdc61;color:#1a1712}.cream{background:radial-gradient(120% 80% at 50% 0%,#fff7dc 0%,#fff0c9 62%);color:#1a1712}
+.h{font-family:"Archivo Variable";font-stretch:75%;font-weight:900;text-transform:uppercase;letter-spacing:-.005em;line-height:.94;position:absolute;margin:0}
+.p{position:absolute;margin:0;font-weight:600;line-height:1.2}
+.halo{position:absolute;border-radius:50%;background:radial-gradient(closest-side,transparent 77.8%,rgba(252,220,97,.10) 78%,rgba(252,220,97,.10) 99.7%,transparent 100%)}
+.no{position:absolute;width:620px;height:116px;display:flex;align-items:center;gap:24px;padding:0 30px;background:#fff;color:#1a1712;border-radius:30px;box-shadow:0 30px 60px -20px rgba(0,0,0,.65);font-size:31px;font-weight:500}
+.no b{font-weight:700}.av{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;font:800 32px "Archivo Variable";flex:none}
+.clip{position:absolute;overflow:hidden}iframe{border:0;position:absolute;left:0;top:0;transform-origin:0 0}
+.win{box-shadow:0 0 0 1px rgba(120,90,0,.14),0 50px 100px -40px rgba(90,66,0,.55)}
+.w{display:inline-block;white-space:pre}
+</style></head><body>
+<div class="sc ink" id="s1"><div class="halo" style="width:1100px;height:1100px;right:-260px;top:-420px"></div>
+ <h1 class="h" id="q" style="left:110px;top:315px;font-size:160px"></h1><div id="pile"></div></div>
+<div class="sc yel" id="s2"><div id="mark" style="position:absolute;left:760px;top:205px;width:400px"><img src="/logo-mark.svg" style="width:400px;display:block"></div>
+ <h1 class="h" id="nm" style="left:0;width:1920px;text-align:center;top:480px;font-size:210px"></h1>
+ <p class="p" id="tl" style="left:0;width:1920px;text-align:center;top:715px;font-size:50px">Turns Instagram activity into today’s to-do list.</p></div>
+<div class="sc cream" id="s3"><h1 class="h" id="c3a" style="left:100px;top:62px;font-size:96px"></h1><h1 class="h" id="c3b" style="left:100px;top:62px;font-size:96px"></h1>
+ <div class="clip win" id="dk" style="left:100px;top:190px;width:1720px;height:960px;border-radius:28px 28px 0 0"><iframe id="fd" src="/v/deskcard.html" width="1440" height="900"></iframe>
+ <svg id="cur" viewBox="0 0 24 24" style="position:absolute;left:0;top:0;width:60px;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 3-1.3-2.9-6.5H19z" fill="#1a1712" stroke="#fff" stroke-width="1.4"/></svg></div></div>
+<div class="sc ink" id="s4"><div class="halo" style="width:1000px;height:1000px;left:-380px;top:420px"></div>
+ <h1 class="h" id="c4" style="left:110px;top:205px;font-size:138px"></h1>
+ <div id="bub" style="position:absolute;left:110px;top:690px;background:#fcdc61;color:#1a1712;border-radius:40px 40px 40px 10px;padding:26px 38px;font-size:38px;font-weight:600;white-space:nowrap;transform-origin:0 100%"><span id="bt"></span></div>
+ <p class="p" id="c4b" style="left:114px;top:840px;font-size:46px;color:#d2c8b0">You still press send.</p>
+ <div class="clip" id="ph" style="left:1085px;top:90px;width:718px;height:1060px;border-radius:66px 66px 0 0;box-shadow:0 0 0 14px #3b342a,0 60px 120px -30px #000"><iframe id="ff" src="/v/phonefollow.html" width="390" height="844"></iframe><iframe id="ft" src="/v/phonetoast.html" width="390" height="844"></iframe><div id="tap" style="position:absolute;width:150px;height:150px;margin:-75px;border-radius:50%;background:rgba(26,23,18,.28)"></div></div></div>
+<div class="sc cream" id="s5"><h1 class="h" id="c5" style="left:100px;top:130px;font-size:108px"></h1>
+ <div class="clip" id="ka" style="left:100px;top:330px;width:845px;height:595px;border-radius:60px"><iframe id="fa" src="/v/phonechart.html" width="390" height="844"></iframe></div>
+ <div class="clip win" id="kb" style="left:985px;top:398px;width:835px;height:453px;border-radius:50px"><iframe id="fb" src="/v/phonechart.html" width="390" height="844"></iframe></div></div>
+<div class="sc ink" id="s6"><div class="halo" style="width:1100px;height:1100px;right:-260px;top:-420px"></div>
+ <h1 class="h" id="an" style="left:0;width:1920px;text-align:center;top:385px;font-size:300px;color:#fcdc61;text-transform:none">It’s Anna.</h1>
+ <div id="end" style="position:absolute;inset:0"><h1 class="h" id="e1" style="left:0;width:1920px;text-align:center;top:560px;font-size:150px">IG Lead Engine</h1><p class="p" id="e2" style="left:0;width:1920px;text-align:center;top:735px;font-size:48px;color:#d2c8b0">Built for one fitness coach.</p></div></div>
+<script>
+const $=i=>document.getElementById(i),cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),lerp=(a,b,k)=>a+(b-a)*k;
+const P=(t,s,d)=>cl((t-s)/d),out=x=>1-Math.pow(1-x,4),io=x=>x<.5?8*x**4:1-Math.pow(-2*x+2,4)/2,back=x=>1+2.2*Math.pow(x-1,3)+1.2*Math.pow(x-1,2);
+const words=(id,s)=>$(id).innerHTML=s.split('|').map(l=>l.split(' ').map(w=>`<span class="w">${w}</span>`).join(' ')).join('<br>');
+words('q','Who do|you message|first?');words('nm','IG Lead Engine');words('c3a','Three people are waiting.');words('c3b','The chat, the stage, the next step.');words('c4','One tap|copies the|welcome DM.');words('c5','It counts people, not messages.');
+const rise=(id,t,s,st=.06)=>[...$(id).querySelectorAll('.w')].forEach((w,i)=>{const k=P(t,s+i*st,.42);w.style.opacity=cl(k*3);w.style.transform=`translateY(${(1-out(k))*70}px)`});
+const fade=(id,t,s,d=.35,y=26)=>{const k=P(t,s,d);$(id).style.opacity=k;$(id).style.transform=`translateY(${(1-out(k))*y}px)`};
+const N=[['F','#c8dc9a','<b>Fay</b> started following you'],['H','#f9d5db','<b>Hana</b> liked your post'],['A','#dbe8f6','<b>Anna</b> sent you a message'],['G','#fbdcb4','<b>Gina</b> started following you'],['I','#e4def3','<b>Iris</b> commented'],['B','#e4def3','<b>Beth</b> sent you a message'],['J','#fbdcb4','<b>Jo</b> started following you'],['H','#f9d5db','<b>Hana</b> commented'],['K','#d8eadf','<b>Kit</b> started following you'],['C','#e4def3','<b>Cara</b> sent you a message']];
+const pos=[[1150,120,-3],[1230,262,2],[1120,400,-1.5],[1215,540,3],[1135,684,-2.5],[1240,822,1.5],[1060,196,2.5],[1180,470,-3.5],[1090,610,2],[1170,330,-1]];
+const NT=[0,.25,.5,.75,1,1.25,1.5,1.75,2,2.25];
+$('pile').innerHTML=N.map(n=>`<div class="no"><span class="av" style="background:${n[1]}">${n[0]}</span><span>${n[2]}</span></div>`).join('');
+const D=i=>$(i).contentDocument,W=i=>$(i).contentWindow;
+const SC=[['s1',0,3],['s2',3,6],['s3',6,11],['s4',11,15],['s5',15,18],['s6',18,22]],O={s2:[960,540],s3:[960,540],s4:[1000,620],s5:[1440,300],s6:[960,540]};
+const WIPE=.5;let R;
+window.ready=async()=>{const step=(p,n)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error('timeout '+n)),8000))]);document.querySelectorAll('.sc').forEach(s=>s.style.display='block');await step(document.fonts.ready,'fonts');for(const f of document.querySelectorAll('iframe')){const d=f.contentDocument;if(d.readyState!=='complete')await step(new Promise(r=>f.onload=r),f.id+' load');await step(d.fonts.ready,f.id+' fonts');await step(Promise.all([...d.images].map(i=>{i.loading='eager';return i.complete||new Promise(r=>i.onload=i.onerror=r)})),f.id+' images')}
+ await Promise.all(['900 75px','700 40px'].map(x=>document.fonts.load(x+' "Archivo Variable"')));await step(Promise.all([...document.images].map(i=>i.decode())),'img');
+ const dd=D('fd'),dlg=dd.querySelector('[role=dialog]');
+ R={dlg,bk:[...dlg.parentElement.children].find(x=>x!==dlg),anna:[...dd.querySelectorAll('button')].find(x=>/^Anna/.test(x.ariaLabel||'')),
+  bars:[...D('fa').querySelectorAll('.deck-card[data-pos="0"] rect.bar')],tot:[...D('fa').querySelectorAll('.deck-card[data-pos="0"] b')].find(x=>x.textContent.trim()==='152'),
+  nums:[...D('fb').querySelectorAll('section[aria-label="Your numbers"] b')].map(e=>[e.querySelector('span')||e,+e.textContent]),toast:D('ft').querySelector('[role=status].fixed')};
+ for(const f of ['ff','ft'])W(f).scrollTo(0,858);
+ if(R.bars.length<20||!R.tot||R.nums.length!==6||!R.toast||!R.anna)throw new Error('missing parts '+JSON.stringify([R.bars.length,!!R.tot,R.nums.length,!!R.toast,!!R.anna]));return true};
+window.render=t=>{
+ for(const[i,a,b]of SC){const e=$(i),on=t>=a-1e-6&&t<b+(b<22?WIPE:1);e.style.display=on?'block':'none';if(!on)continue;
+  if(i==='s1'){e.style.clipPath='';continue} const k=P(t,a,WIPE);e.style.clipPath=k>=1?'none':`circle(${(1-(1-k)**2.6)*1500}px at ${O[i][0]}px ${O[i][1]}px)`}
+ // 1 hook
+ rise('q',t,.12,.07);const suck=io(P(t,2.62,.4));
+ [...$('pile').children].forEach((e,i)=>{const k=P(t,NT[i]-.12,.34),b=k>0?back(k):0,[x0,y,r]=pos[i],x=x0+45,dr=(t-NT[i])*-5;
+  e.style.opacity=cl(k*4)*(1-P(t,2.88,.12));e.style.transform=`translate(${lerp(x,650,suck)}px,${lerp(y+dr+(1-b)*160,482,suck)}px) rotate(${r*(1-suck)}deg) scale(${lerp(.82+.18*b,.35,suck)})`});
+ $('q').style.opacity=1-P(t,2.66,.22);
+ // 2 reveal
+ {const k=P(t,3.16,.5);$('mark').style.transform=`scale(${k?lerp(.4,1,back(k)):0})`;$('mark').style.opacity=cl(k*4);rise('nm',t,3.35,.08);fade('tl',t,3.8)}
+ // 3 today
+ {rise('c3a',t,6.25,.05);$('c3a').style.opacity=1-P(t,8.1,.15);rise('c3b',t,8.3,.05);
+  const z=io(P(t,6.9,.8)),z2=io(P(t,8.05,.75)),s=lerp(lerp(1.195,1.62,z),1.4,z2);
+  const cx=lerp(lerp(720,930,z),1440-505,z2),cy=lerp(lerp(402,664,z),0,z2); // top-left is derived from the centre, kept inside the page
+  const x=cl(860-cx*s,1720-1440*s,0),y=cl(480-cy*s,960-900*s,0);
+  $('fd').style.transform=`translate(${x}px,${y}px) scale(${s})`;
+  const k=out(P(t,8,.5));R.dlg.style.transform=`translateX(${(1-k)*500}px)`;R.bk.style.opacity=k;
+  const c=io(P(t,7.15,.75)),hov=t>7.78;R.anna.style.background=hov?'#fffaea':'';R.anna.style.boxShadow=hov?'inset 4px 0 0 #f2cc3c':'';
+  const ax=700*s+x,ay=592*s+y;$('cur').style.transform=`translate(${lerp(1500,ax,c)}px,${lerp(900,ay,c)}px) scale(${1-.2*Math.sin(Math.PI*P(t,7.93,.2))})`;$('cur').style.opacity=P(t,7.1,.15)*(1-P(t,8.15,.2))}
+ // 4 welcome
+ {rise('c4',t,11.3,.07);const k=out(P(t,11.1,.7)),s=718/390;$('ph').style.transform=`translateY(${(1-k)*700}px)`;
+  for(const f of['ff','ft'])$(f).style.transform=`scale(${s})`;const on=t>=12.5;$('ft').style.visibility=on?'visible':'hidden';
+  const q=out(P(t,12.5,.3));R.toast.style.transform=`translate(-50%,${(1-q)*-70}px)`;
+  const p=P(t,12.4,.5);$('tap').style.left=180*s+'px';$('tap').style.top=191*s+'px';$('tap').style.transform=`scale(${.3+p})`;$('tap').style.opacity=p>0&&p<1?1-p:0;
+  const b=P(t,12.75,.35);$('bub').style.opacity=cl(b*3);$('bub').style.transform=`scale(${b?lerp(.6,1,back(b)):0})`;$('bt').textContent='Hey Fay! Thanks so much for the follow.';fade('c4b',t,13.25)}
+ // 5 numbers
+ {rise('c5',t,15.25,.05);const s=845/358,s2=835/358;$('fa').style.transform=`translate(${-16*s}px,${-207*s}px) scale(${s})`;$('fb').style.transform=`translate(${-16*s2}px,${-530*s2}px) scale(${s2})`;
+  const u=(id,a)=>{const k=out(P(t,a,.5));$(id).style.opacity=cl(P(t,a,.5)*3);$(id).style.transform=`translateY(${(1-k)*90}px)`};u('ka',15.2);u('kb',15.35);
+  R.bars.forEach((b,i)=>b.style.transform=`scaleY(${out(P(t,15.5+i*.025,.45))})`);R.tot.textContent=Math.round(152*out(P(t,15.5,1.1)));
+  R.nums.forEach(([e,v],i)=>e.textContent=Math.round(v*out(P(t,15.6+Math.floor(i/2)*.12,.9))))}
+ // 6 punchline
+ {const k=P(t,18.5,.22),m=io(P(t,19.5,.5));$('an').style.opacity=cl(k*4);$('an').style.transform=`translateY(${-190*m}px) scale(${k?lerp(1.25,1,out(k))*lerp(1,.8,m):1})`;fade('e1',t,19.85,.4);fade('e2',t,20.1,.4)}
+};
+</script></body></html>

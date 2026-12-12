@@ -37,3 +37,7 @@ data/weekly/
 data/video/
 data/deploy/
 data/backup/
+
+# launch video: regenerable render output
+brag-output/work/frames/
+brag-output/work/audio.wav

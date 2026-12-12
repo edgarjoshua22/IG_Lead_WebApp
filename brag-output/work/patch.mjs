@@ -1,0 +1,13 @@
+import fs from 'node:fs'; const f=process.argv[2]+'/demo/server.cjs'; let s=fs.readFileSync(f,'utf8');
+const rep=(a,b)=>{if(!s.includes(a))throw new Error('missing '+a);s=s.replace(a,b)};
+rep("Date.UTC(2026, 10, 10 + i)","Date.UTC(2026, 10, 13 + i)");
+rep("it('demo.cara', '', 4)","it('demo.cara', 'Cara', 4)");
+rep("label: 'Killshot from Fri 12 Dec'","label: 'Killshot from Mon 14 Dec'");
+rep("reason: '' }],\n  engagers:","reason: '' }, { handle: 'demo.jo', first: 'Jo', display_name: 'Jo', label: 'Welcome DM', greyed: false, reason: '' }, { handle: 'demo.kit', first: 'Kit', display_name: 'Kit', label: 'Welcome DM', greyed: false, reason: '' }],\n  engagers:");
+rep("date: '2026-12-08', found","date: '2026-12-12', found");
+s=s.replaceAll("2026-12-09 10:20","2026-12-13 07:00");
+s=s.replaceAll("'2026-12-08 18:10'","'2026-12-13 06:40'").replaceAll("'2026-12-08 19:02'","'2026-12-13 06:52'");
+rep("next_action_due: '2026-12-09'","next_action_due: '2026-12-13'");
+rep("name: 'Demo Coach', role: 'admin'","name: 'Coach', role: 'owner'");
+fs.writeFileSync(f,s);
+fs.writeFileSync(process.argv[2]+'/demo/live-posts.json',JSON.stringify({posts:[['post_id']],ps:[[]],tpl:[['id','kind','post','a','b','c'],['w1','welcome','','Hey NAME! Thanks so much for the follow.']]}));
