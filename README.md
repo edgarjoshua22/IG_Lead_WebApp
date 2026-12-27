@@ -217,12 +217,12 @@ consistency_multiplier = min( 2.5 , 1 + 0.25 × (active_days_30d − 1) )
 someone who showed up on six separate days outranks someone who liked six things
 in one sitting. That was the core requirement.
 
-**Warmth (🔥) is deliberately excluded from the score.** It is a gut read. The
+**Warmth (the fire rating) is deliberately excluded from the score.** It is a gut read. The
 `Priority` tab sorts by the objective score and displays the fire rating beside
 it, so:
 
-- Top of the list with few 🔥 → the data says hot and she's underrating them.
-- Many 🔥 far down the list → she likes them, but they aren't actually engaging.
+- Top of the list with a low fire rating → the data says hot and she's underrating them.
+- A high fire rating far down the list → she likes them, but they aren't actually engaging.
   Often a friend or existing client who belongs in `Exclude`.
 
 `priority_score` is not shown on the `Priority` tab. A raw number next to fire
