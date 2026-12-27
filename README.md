@@ -1,5 +1,9 @@
 # IG Lead Engine
 
+![IG Lead Engine demo](docs/demo/ig-lead-engine-demo.gif)
+
+[Watch the 22-second demo (MP4)](brag-output/brag-v1.1.mp4) · every person, handle and number in the demo is made up
+
 Instagram lead ticketing, priority scoring, and reply-driver analysis for a
 one-coach outbound operation. Google Sheets + Apps Script. No paid tools.
 
